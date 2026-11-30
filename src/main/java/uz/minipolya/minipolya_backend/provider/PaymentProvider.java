@@ -71,6 +71,15 @@ public interface PaymentProvider {
     /** Takes the whole held amount. */
     HoldOutcome captureHold(String holdId);
 
+    /**
+     * Takes the whole held amount, with the fiscal receipt's lines: one per split (the pitch
+     * rental for the owner's, the service fee for the platform's). A provider that issues no
+     * receipts ignores them.
+     */
+    default HoldOutcome captureHold(String holdId, java.util.List<Split> receipt) {
+        return captureHold(holdId);
+    }
+
     HoldOutcome releaseHold(String holdId);
 
     HoldOutcome getHold(String holdId);

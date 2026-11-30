@@ -24,42 +24,48 @@ casual games share the column:
 A CONFIRMED game can go **back to WAITING** when one team leaves. Its booking is
 cancelled and a new one is created when the next opponent joins.
 
-*Money: minimum or full, per team (T4–T6, `util/TeamPaymentQuote`).* For pitch price `P`
-(the game's `total_price`, owner's terms), the stadium's **effective** minimum `M` (its own,
-or the platform default — see "Paying for a booking") and the team fee `F`
-(`platform_settings.team_game_platform_fee`), all tiyin, each team chooses on creating or
-joining (`paymentOption`, `MINIMUM` when absent):
+*Money: minimum or full, per team (`util/TeamPaymentQuote`; the service-fee model, changeset
+057 — see pricing.md).* For pitch price `P` (the game's `total_price`, owner's terms), the
+stadium's **effective** minimum `M` (its own, or the platform default; it **includes** the fee)
+and the team fee `F` (`platform_settings.team_game_platform_fee`, the setting
+"Jamoaviy oʻyin xizmat haqi (har bir jamoa)"), all tiyin — **no gross-up and no rounding** —
+each team chooses on creating or joining (`paymentOption`, `MINIMUM` when absent), **both
+teams independently**:
 
-| Option | Net | Player pays now | Platform | Owner part (net) | Left to pay (player) |
-|---|---|---|---|---|---|
-| `minimum` | `M` | `playerAmount(M)` | `F` | `M − F` | `playerAmount(P/2 + F) − paid` |
-| `full` | `P/2 + F` | `playerAmount(P/2 + F)` | `F` | `P/2` | 0 |
+| Option | Card held / charged now | Platform split | Owner split | Left to pay (all the owner's) |
+|---|---|---|---|---|
+| `minimum` | `M` | `F` | `M − F` | `P/2 − (M − F)` |
+| `full` | `P/2 + F` | `F` | `P/2` | 0 |
 
-**Example** (fee 25 000, card fee 1.5 %, step 5 000 so'm; P = 200 000, M = 50 000): minimum
-**55 000** now and **75 000** later (130 000 − 55 000), platform 25 000, owner part 25 000;
-full **130 000**, platform 25 000, owner part 100 000. In tiyin 5 500 000 / 7 500 000 /
-13 000 000.
+**Example** (F = 25 000, P = 200 000, M = 50 000): minimum **50 000** now (25 000 platform +
+25 000 owner) and **75 000** later; full **125 000** (25 000 + 100 000). In tiyin 5 000 000 /
+7 500 000 / 12 500 000. There is no extra service fee on a team game: F is the team's fee.
 
 - The odd tiyin of an odd `P` goes to side **B** (`P/2` is `P − P/2` there).
-- `minimum` is offered only when `F < M < P/2 + F` and its player amount is below the full
-  one; otherwise only `full` is, and a `MINIMUM` request is simply taken as `FULL`.
-- The remainder is **never rounded on its own**: it is the full player amount less what was
-  paid, the same in the app and in cash, and **100 % the owner's** (`CardFeeSplit.toOwner`).
-- Every joining payment is split `CardFeeSplit.withPlatformFee(paid, F)`: the platform's
-  split is `ceil(F × 10000 / (10000 − card_fee_bps))`, so after ATMOS it nets **exactly F**;
-  everything else, rounding included, is the owner's — so with both teams on `full` the owner
-  nets at least `P` (`TeamPaymentQuoteTest`, a property test over 20 000 prices, minimums,
-  fees, steps and card fees). The fee is the platform's **only** money in a team game.
-- Stored per team on `game_teams` (changeset 052): `payment_option`, `join_price` (held or
-  charged), `remainder_price` (left), and in the owner's terms `fee_amount` = F,
-  `advance_amount` = net − F, `remainder_amount` = full net − net. `CardPricing.teamJoinPrice` /
-  `teamRemainderPrice(GameTeam)` read them.
-- **Rows from before changeset 052** (`payment_option` NULL) keep their stored amounts and the
-  old rule (`util/TeamGameSplit`: each paid `playerAmount(fee + base/2)`, remainder
-  `playerAmount((P − base)/2)`); nothing about them is recomputed.
-- **Quotes** (T7), player amounts only, `TeamGameQuoteResponse { options: [{ option:
-  "minimum", amount, remainderAmount }, { option: "full", amount, remainderAmount: 0 }],
-  cancellationDeadline }` — `minimum` listed only when offered: `GET
+- `minimum` is offered only when `F < M < P/2 + F`; otherwise only `full` is, a `MINIMUM`
+  request is simply taken as `FULL`, and the quote says why (`minimumUnavailableReason`:
+  `minimum_not_above_fee` / `minimum_not_below_full`). Because `M` is the stadium's booking
+  minimum and is compared with one team's share, a pitch whose minimum is at or above
+  `P/2 + F` offers teams only `full` — that is why "only full" was common; the app now shows
+  the reason.
+- The remainder is the full amount less what was paid, the same in the app and in cash, and
+  **100 % the owner's** (`CardFeeSplit.toOwner`, one split → ATMOS single payment).
+- Every joining payment is split `CardFeeSplit.withPlatformFee(paid, F)`: the platform's split is
+  **exactly F**, the owner's the rest; ATMOS takes its rate from each, so the platform nets
+  `F − 1.5 %` and the owner `P/2 − 1.5 %` (rule D). The fee is the platform's **only** money in a
+  team game.
+- Stored per team on `game_teams`: `payment_option`, `join_price` (held or charged),
+  `remainder_price` (left), `fee_amount` = F, `advance_amount` = join − F, `remainder_amount` =
+  the owner's part still owed, and **`service_fee` = F** (changeset 057) — the marker of a team
+  priced under this model. `CardPricing.teamJoinPrice` / `teamRemainderPrice(GameTeam)` read them.
+  F is frozen: a later settings change never touches a team, its hold or its remainder.
+- **Rows from before changeset 057** keep their stored (grossed-up, rounded) `join_price` /
+  `remainder_price` and their stored payment splits. **Rows from before changeset 052**
+  (`payment_option` NULL) keep the old rule (`util/TeamGameSplit`, read with
+  `CardPricing.legacyPlayerAmount`). Nothing about them is recomputed.
+- **Quotes**, `TeamGameQuoteResponse { options: [{ option: "minimum", amount, remainderAmount },
+  { option: "full", amount, remainderAmount: 0 }], pitchShare, serviceFee, totalAmount,
+  minimumUnavailableReason, cancellationDeadline }` — `minimum` listed only when offered: `GET
   /api/stadiums/{id}/team-game-quote?startsAt=` (public, creating, side A; 400 for an hour
   that cannot be booked — past, off the hour, outside opening hours, closed, taken; 404
   unknown stadium) and `GET /api/games/{id}/join-quote` (the free side; 404 unknown; 400 not
@@ -220,7 +226,10 @@ joining), `remainderAmount` (its rest, the same in the app or in cash), `remaind
 stadium's owner `remainderMarkUndoableUntil`, `paidInApp`, `heldAmount` (tiyin on hold on the
 team's card now: a hold `held` or `capture_pending` that has not lapsed,
 `PaymentService.heldTeamTotal`; 0 otherwise), `cancellationDeadline` and
-`refundIfCancelledNow` (tiyin, 0 when nothing would come back) — no fee or advance. The
+`refundIfCancelledNow` (tiyin, 0 when nothing would come back), and — on a team under the
+service-fee model — the breakdown `pitchShare` (its half of P), `serviceFee` (F) and
+`totalAmount` (`price + remainderAmount`), plus `ofdUrl` (the receipt link of its latest kept
+card payment, when ATMOS sent one). No advance or owner split. The
 admin's game detail adds `platformFee`, `ownerPart` (the owner's net part of the joining
 payment), `ownerAdvance`, `ownerRemainder`, `ownerReceives` and `atmosFee`.
 `refundIfCancelledNow` is computed by the same code that performs the

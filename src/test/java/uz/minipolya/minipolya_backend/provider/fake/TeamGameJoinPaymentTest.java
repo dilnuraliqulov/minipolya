@@ -249,11 +249,11 @@ class TeamGameJoinPaymentTest extends FakeProviderFlowSupport {
         assertThat(joinerPayment(s.gameId()).getAmount()).isEqualTo(s.hold().getAmount());
         var booking = bookings.findById(game.getBookingId()).orElseThrow();
         assertThat(booking.getStatus()).isEqualTo("confirmed");
-        // T6: both on the minimum (55 000 so'm each); the booking counts in player terms: what
-        // both pay altogether (2 × 130 000) and what they paid of it.
+        // Both on the minimum (50 000 so'm each, F inside); the booking counts in player terms:
+        // what both pay altogether (2 × 125 000) and what they paid of it.
         assertThat(booking.getPricingModel()).isEqualTo(uz.minipolya.minipolya_backend.entity.Booking.PricingModel.PLAYER_PRICE);
-        assertThat(booking.getCardPrice()).isEqualTo(26_000_000L);
-        assertThat(booking.getPaidAmount()).isEqualTo(11_000_000L);
+        assertThat(booking.getCardPrice()).isEqualTo(25_000_000L);
+        assertThat(booking.getPaidAmount()).isEqualTo(10_000_000L);
         assertThat(booking.getRemainingAmount()).isEqualTo(15_000_000L);
         assertThat(booking.getPaymentStatus()).isEqualTo(uz.minipolya.minipolya_backend.entity.Booking.PaymentStatus.PARTIALLY_PAID);
         assertThat(participants.findByGameIdAndUserId(s.gameId(), s.leaderB().getId())).isPresent();
@@ -273,12 +273,12 @@ class TeamGameJoinPaymentTest extends FakeProviderFlowSupport {
                                 + "\",\"cardId\":\"" + cardA + "\",\"paymentOption\":\"FULL\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.teams[0].paymentOption").value("full"))
-                .andExpect(jsonPath("$.data.teams[0].price").value(13_000_000))
-                .andExpect(jsonPath("$.data.teams[0].paidAmount").value(13_000_000))
+                .andExpect(jsonPath("$.data.teams[0].price").value(12_500_000))
+                .andExpect(jsonPath("$.data.teams[0].paidAmount").value(12_500_000))
                 .andExpect(jsonPath("$.data.teams[0].remainingAmount").value(0))
                 .andReturn().getResponse().getContentAsString();
         UUID gameId = UUID.fromString(com.jayway.jsonpath.JsonPath.read(body, "$.data.id"));
-        assertThat(payments.findByGameId(gameId).getFirst().getAmount()).isEqualTo(13_000_000L);
+        assertThat(payments.findByGameId(gameId).getFirst().getAmount()).isEqualTo(12_500_000L);
 
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/games/" + gameId + "/join")
                         .header("Authorization", data.bearer(leaderB))
@@ -290,12 +290,12 @@ class TeamGameJoinPaymentTest extends FakeProviderFlowSupport {
         Game game = games.findById(gameId).orElseThrow();
         var booking = bookings.findById(game.getBookingId()).orElseThrow();
         assertThat(booking.getPaymentStatus()).isEqualTo(uz.minipolya.minipolya_backend.entity.Booking.PaymentStatus.PAID);
-        assertThat(booking.getPaidAmount()).isEqualTo(26_000_000L);
-        // Each card charged 130 000 so'm; the platform nets exactly its fee of each.
+        assertThat(booking.getPaidAmount()).isEqualTo(25_000_000L);
+        // Each card charged 125 000 so'm: exactly F to the platform, P/2 to the owner.
         for (Payment p : payments.findByGameId(gameId)) {
-            assertThat(p.getAmount()).isEqualTo(13_000_000L);
-            assertThat(uz.minipolya.minipolya_backend.util.PriceCalculator.netAfterFee(p.getPlatformAmount(), 150))
-                    .isEqualTo(2_500_000L);
+            assertThat(p.getAmount()).isEqualTo(12_500_000L);
+            assertThat(p.getPlatformAmount()).isEqualTo(2_500_000L);
+            assertThat(p.getOwnerAmount()).isEqualTo(10_000_000L);
         }
     }
 

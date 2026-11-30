@@ -137,6 +137,19 @@ public class BookingResponseFactory {
         response.setDeclineReason(declineReasonOf(payments));
         response.setPaymentState(paymentStateOf(payments));
         response.setPaidInCash(paidInCash(payments));
+        response.setOfdUrl(ofdUrlOf(payments));
+    }
+
+    /** The fiscal receipt link of the booking's latest kept card payment, when ATMOS returned one. */
+    static String ofdUrlOf(List<Payment> payments) {
+        return payments.stream()
+                .filter(p -> p.getMethod() != Payment.Method.CASH)
+                .filter(p -> KEPT.contains(p.getStatus()))
+                .filter(p -> p.getOfdUrl() != null && !p.getOfdUrl().isBlank())
+                .max(java.util.Comparator.comparing(Payment::getCreatedAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(Payment::getOfdUrl)
+                .orElse(null);
     }
 
     /** E4: cash rows of the booking whose money counts — a voided (cancelled) one does not. */
@@ -156,6 +169,12 @@ public class BookingResponseFactory {
         response.setPrice(price);
         response.setRemainingAmount(remaining);
         response.setPaidAmount(price - remaining);
+        // The breakdown, only for a booking under the service-fee model (S frozen on it):
+        // Maydon ijarasi P · Xizmat haqi S · Jami price. Older bookings have none.
+        if (booking.getServiceFee() != null && booking.getPrice() != null) {
+            response.setPitchPrice(booking.getPrice());
+            response.setServiceFee(booking.getServiceFee());
+        }
     }
 
     /** The {@code remainingAmount} every view shows — the one definition, also summed by the owner dashboard. */

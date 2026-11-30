@@ -121,11 +121,12 @@ class BookingPaymentTest {
     }
 
     @Test
-    void fullPaymentChargesTheWholePrice() {
+    void fullPaymentChargesThePricePlusTheServiceFeeInTwoParts() {
         service.createBooking(USER_ID, request(PaymentOption.FULL));
 
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card),
-                argThat(split -> split != null && split.playerAmount() == TestPrices.card(PRICE)));
+                argThat(split -> split != null && split.playerAmount() == PRICE + TestPrices.SERVICE_FEE
+                        && split.ownerAmount() == PRICE && split.platformAmount() == TestPrices.SERVICE_FEE));
     }
 
     @Test
@@ -133,7 +134,9 @@ class BookingPaymentTest {
         service.createBooking(USER_ID, request(PaymentOption.MINIMUM));
 
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card),
-                argThat(split -> split != null && split.playerAmount() == TestPrices.card(MINIMUM)));
+                argThat(split -> split != null && split.playerAmount() == MINIMUM
+                        && split.ownerAmount() == MINIMUM - TestPrices.SERVICE_FEE
+                        && split.platformAmount() == TestPrices.SERVICE_FEE));
     }
 
     @Test
@@ -145,18 +148,18 @@ class BookingPaymentTest {
 
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card),
                 argThat(split -> split != null && split.playerAmount()
-                        == Math.min(TestPrices.card(5_000_000L), TestPrices.card(PRICE))));
+                        == 5_000_000L));
     }
 
     @Test
-    void aMinimumAtOrAboveTheBookingPriceChargesTheWholeBooking() {
-        // d = min(playerAmount(M), D): nothing is left to pay later.
+    void aMinimumAtOrAboveTheTotalChargesTheWholeBooking() {
+        // Offered only when S < M < P + S; otherwise MINIMUM is charged in full.
         stadium.setMinBookingAmount(PRICE * 2);
 
         service.createBooking(USER_ID, request(PaymentOption.MINIMUM));
 
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card),
-                argThat(split -> split != null && split.playerAmount() == TestPrices.card(PRICE)));
+                argThat(split -> split != null && split.playerAmount() == PRICE + TestPrices.SERVICE_FEE));
     }
 
     @Test
@@ -221,30 +224,32 @@ class BookingPaymentTest {
 
         service.createBooking(USER_ID, request(PaymentOption.FULL));
 
-        long expected = TestPrices.card(18_000_000L);
+        long expected = 18_000_000L + TestPrices.SERVICE_FEE;
         org.mockito.ArgumentCaptor<uz.minipolya.minipolya_backend.util.CardFeeSplit> split =
                 org.mockito.ArgumentCaptor.forClass(uz.minipolya.minipolya_backend.util.CardFeeSplit.class);
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card), split.capture());
         assertThat(split.getValue().playerAmount()).isEqualTo(expected);
-        assertThat(split.getValue().ownerAmount()).isEqualTo(expected);
-        assertThat(split.getValue().platformAmount()).isZero();
+        assertThat(split.getValue().ownerAmount()).isEqualTo(18_000_000L);
+        assertThat(split.getValue().platformAmount()).isEqualTo(TestPrices.SERVICE_FEE);
 
         org.mockito.ArgumentCaptor<Booking> booking = org.mockito.ArgumentCaptor.forClass(Booking.class);
         verify(bookingRepository).saveAndFlush(booking.capture());
         assertThat(booking.getValue().getPrice()).isEqualTo(18_000_000L);
         assertThat(booking.getValue().getDurationHours()).isEqualTo(1);
         assertThat(booking.getValue().getCardPrice()).isEqualTo(expected);
+        assertThat(booking.getValue().getServiceFee()).isEqualTo(TestPrices.SERVICE_FEE);
     }
 
     @Test
-    void aDepositIsTheMinimumAsPlayersPayItAndAllTheOwners() {
+    void theMinimumIncludesTheServiceFeeAsThePlatformsPart() {
         service.createBooking(USER_ID, request(PaymentOption.MINIMUM));
 
         org.mockito.ArgumentCaptor<uz.minipolya.minipolya_backend.util.CardFeeSplit> split =
                 org.mockito.ArgumentCaptor.forClass(uz.minipolya.minipolya_backend.util.CardFeeSplit.class);
         verify(paymentService).chargeForBooking(any(Booking.class), eq(card), split.capture());
-        assertThat(split.getValue().playerAmount()).isEqualTo(TestPrices.card(MINIMUM));
-        assertThat(split.getValue().platformAmount()).isZero();
+        assertThat(split.getValue().playerAmount()).isEqualTo(MINIMUM);
+        assertThat(split.getValue().platformAmount()).isEqualTo(TestPrices.SERVICE_FEE);
+        assertThat(split.getValue().ownerAmount()).isEqualTo(MINIMUM - TestPrices.SERVICE_FEE);
     }
 
     @Test
@@ -296,8 +301,8 @@ class BookingPaymentTest {
                 CardPricing.withDefaults());
 
         for (BookingResponse view : java.util.List.of(player, owner, admin)) {
-            assertThat(view.getPrice()).isEqualTo(TestPrices.card(20_000_000L));
-            assertThat(view.getRemainingAmount()).isEqualTo(TestPrices.card(10_000_000L));
+            assertThat(view.getPrice()).isEqualTo(TestPrices.legacy(20_000_000L));
+            assertThat(view.getRemainingAmount()).isEqualTo(TestPrices.legacy(10_000_000L));
             assertThat(view.getPaidAmount() + view.getRemainingAmount()).isEqualTo(view.getPrice());
         }
         // The owner still sees their own price alongside.

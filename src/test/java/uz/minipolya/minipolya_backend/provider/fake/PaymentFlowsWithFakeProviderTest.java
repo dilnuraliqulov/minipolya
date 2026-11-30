@@ -87,8 +87,12 @@ class PaymentFlowsWithFakeProviderTest extends FakeProviderFlowSupport {
         Payment paid = onlyPayment(bookingId, Payment.PaymentType.BOOKING);
         long price = paid.getAmount();
         assertThat(paid.getStatus()).isEqualTo(Payment.Status.PAID);
-        assertThat(paid.getPlatformAmount()).isZero();
-        assertThat(paid.getProviderCommission()).isEqualTo(price - uz.minipolya.minipolya_backend.util.PriceCalculator.netAfterFee(price, 150));
+        // P + S: the service fee is the platform's part, and each part bears its own card fee.
+        assertThat(paid.getPlatformAmount()).isEqualTo(500_000L);
+        assertThat(paid.getOwnerAmount()).isEqualTo(price - 500_000L);
+        assertThat(paid.getProviderCommission()).isEqualTo(
+                uz.minipolya.minipolya_backend.util.PriceCalculator.feeOf(paid.getOwnerAmount(), 150)
+                        + uz.minipolya.minipolya_backend.util.PriceCalculator.feeOf(500_000L, 150));
         assertThat(balance(cardId)).isEqualTo(START - price);
 
         mvc.perform(post("/api/bookings/" + bookingId + "/cancel").header("Authorization", data.bearer(player)))
@@ -277,8 +281,9 @@ class PaymentFlowsWithFakeProviderTest extends FakeProviderFlowSupport {
         assertThat(hold.getStatus()).isEqualTo(Payment.Status.HELD);
         assertThat(hold.getPlatformAmount()).isPositive();
         assertThat(balance(cardA)).isEqualTo(START - hold.getAmount());
-        // The platform's split nets exactly the 25 000 so'm fee after ATMOS's 1.5%.
-        assertThat(hold.getPlatformAmount() - FakeCommission.of(hold.getPlatformAmount())).isEqualTo(2_500_000L);
+        // The platform's split is exactly the 25 000 so'm fee; it bears its own 1.5 % (375 so'm).
+        assertThat(hold.getPlatformAmount()).isEqualTo(2_500_000L);
+        assertThat(hold.getPlatformAmount() - FakeCommission.of(hold.getPlatformAmount())).isEqualTo(2_462_500L);
 
         join(leaderB, gameId, team(leaderB, "Team B"), cardB).andExpect(status().isOk());
 

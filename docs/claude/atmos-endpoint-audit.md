@@ -238,6 +238,41 @@ Send these as they are; each one names what we do meanwhile.
 
 Questions 1, 2, 3, 4, 5, 9, 11 and 12 were already open before this audit; 6, 7, 8 and 10 are new.
 
+## Update, 30 Nov 2026: the service-fee model
+
+Re-checked against <https://docs.atmos.uz/en/> on 30 Nov 2026. No request shape changed; what
+changed is **which** calls the app makes:
+
+- An ordinary booking's first payment now has **two splits** (owner P or M − S, platform S), so
+  it goes through `bulk/pay/create` → `bulk/pay/pre-apply` → `bulk/pay/apply`, then
+  `PaymentSettler`. Its remainder (all the owner's) stays a single `pay/*` payment.
+- A team's hold / join carries exactly F to the platform (no gross-up), the rest to the owner.
+- **The capture now sends the receipt.** The docs' `POST /hold/{id}` sample body has
+  `ofd_items` (name, ofd_code, amount, details) although the parameter table does not list it.
+  We now send one line per split there (rental + service), when both OFD codes are set, and keep
+  the answer's `ofd_url`. Open question 5 is therefore narrowed to "is one list on the parent's
+  capture right?".
+- **Bulk `ofd_items`** remain undocumented; we keep sending one list per `params` item. The bulk
+  apply sample has no `ofd_url`. Both are on the open list.
+- **The 403 is diagnosed**: the body is gateway fault **900908 "API Subscription validation
+  failed"** — the Hold API is not on our key's subscription. Nothing in the app works around
+  it: a team game's create answers the 502 service message until ATMOS enables it.
+- `deploy/atmos-smoke.sh --bulk` runs a 2-item bulk payment on our own store (45 000 + 5 000
+  so'm by default; `ATMOS_SMOKE_BULK_OWNER` / `ATMOS_SMOKE_BULK_FEE`), reads each transaction
+  back and reverses each `success_trans_id`; `--all` now includes it. **Every mode now prints the
+  response body of any non-2xx answer itself**, redacted (card, token, OTP, credential and phone
+  fields → `***`, cut at 800 characters), so the fault code is on the screen.
+- Tests: `ServiceFeeAtmosRequestsTest` pins every body above with the brief's numbers.
+
+New questions for ATMOS (add to the list below when sending):
+
+13. **Enable the Hold API for our key** (fault 900908 on `/hold/multiple/create`).
+14. **Bulk on the sandbox**: is `merchant/bulk/pay/*` enabled and paying out per item?
+    (`--bulk` answers it.)
+15. **Per-item receipts**: are `ofd_items` accepted per `params` item of a bulk payment, and is
+    one `ofd_items` list on a multiple hold's capture (parent id) right, or one per item?
+16. Does `bulk/pay/apply` answer an `ofd_url` (per transaction or overall)?
+
 ## Commands to run on the server
 
 ```bash
@@ -245,6 +280,9 @@ cd ~/minipolya/minipolyaBackend/deploy
 
 # the holds, start to finish; a test card from the ATMOS docs, OTP 111111
 ./atmos-smoke.sh --hold
+
+# a 2-item bulk payment (owner part + service fee) on our own store, each part reversed
+./atmos-smoke.sh --bulk
 
 # the payment and the holds in one run, on one card binding
 ./atmos-smoke.sh --all

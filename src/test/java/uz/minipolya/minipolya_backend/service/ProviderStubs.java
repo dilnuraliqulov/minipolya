@@ -61,6 +61,8 @@ final class ProviderStubs {
                 new HoldOutcome(inv.getArgument(0), ProviderStatus.HELD, null, null, null));
         lenient().when(provider.captureHold(anyString())).thenAnswer(inv ->
                 new HoldOutcome(inv.getArgument(0), ProviderStatus.CAPTURED, null, null, null));
+        lenient().when(provider.captureHold(anyString(), any())).thenAnswer(inv ->
+                new HoldOutcome(inv.getArgument(0), ProviderStatus.CAPTURED, null, null, null));
         lenient().when(provider.releaseHold(anyString())).thenAnswer(inv ->
                 new HoldOutcome(inv.getArgument(0), ProviderStatus.RELEASED, null, null, null));
     }

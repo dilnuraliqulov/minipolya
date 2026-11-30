@@ -53,6 +53,18 @@ public class BookingResponse {
     private Integer durationHours;
 
     /**
+     * The breakdown of a booking made under the service-fee model (changeset 057):
+     * {@code pitchPrice} is the owner's price P as set, {@code serviceFee} the platform's fee S
+     * frozen on the booking, and {@code price = pitchPrice + serviceFee}. Absent on older
+     * bookings, manual bookings and game bookings.
+     */
+    private Long pitchPrice;
+    private Long serviceFee;
+
+    /** The fiscal receipt link of the latest card payment, when ATMOS returned one. */
+    private String ofdUrl;
+
+    /**
      * Tiyin. {@code price} is what the player pays for the whole booking — the player price
      * D, the sum of its slots' player prices (the owner's own price on a manual booking).
      * {@code paidAmount} is what has been paid of it and {@code remainingAmount} what is

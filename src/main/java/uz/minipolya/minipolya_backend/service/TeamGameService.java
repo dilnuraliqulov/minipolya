@@ -1011,6 +1011,15 @@ public class TeamGameService {
                             .leaderId(team.getLeader().getId())
                             .leaderName(team.getLeader().getName())
                             .paymentOption(team.getPaymentOption() == null ? null : team.getPaymentOption().getValue())
+                            // The breakdown, only for a team under the service-fee model: its half
+                            // of the pitch, the fee F, and the two together. Older teams paid a
+                            // grossed-up amount, so a breakdown would not add up; it is left out.
+                            .pitchShare(team.getServiceFee() == null ? null
+                                    : team.getJoinPrice() + team.getRemainderPrice() - team.getServiceFee())
+                            .serviceFee(team.getServiceFee())
+                            .totalAmount(team.getServiceFee() == null ? null
+                                    : team.getJoinPrice() + team.getRemainderPrice())
+                            .ofdUrl(latestOfdUrl(payments))
                             .price(pricing.teamJoinPrice(team))
                             .remainderAmount(remainder)
                             .remainderStatus(team.getRemainderStatus().getValue())
@@ -1029,6 +1038,17 @@ public class TeamGameService {
                             .build();
                 })
                 .toList();
+    }
+
+    /** The fiscal receipt link ATMOS returned for the team's latest kept card payment, if any. */
+    static String latestOfdUrl(List<Payment> payments) {
+        return payments == null ? null : payments.stream()
+                .filter(p -> p.getOfdUrl() != null && !p.getOfdUrl().isBlank())
+                .filter(p -> HELD_OR_ARRIVED.contains(p.getStatus()))
+                .max(java.util.Comparator.comparing(Payment::getCreatedAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(Payment::getOfdUrl)
+                .orElse(null);
     }
 
     /** Money held on the team's card or arrived (card and cash), not given back or voided. */
@@ -1507,6 +1527,10 @@ public class TeamGameService {
         options.add(new TeamGameQuoteResponse.Option(GameTeam.PaymentOption.FULL.getValue(), quote.fullPrice(), 0L));
         return TeamGameQuoteResponse.builder()
                 .options(options)
+                .pitchShare(quote.pitchShare())
+                .serviceFee(quote.fee())
+                .totalAmount(quote.fullPrice())
+                .minimumUnavailableReason(quote.minimumUnavailableReason())
                 .cancellationDeadline(cancellationPolicy.deadline(startsAt, stadium.getCancellationHours()))
                 .build();
     }
@@ -1573,6 +1597,8 @@ public class TeamGameService {
                 .remainderAmount(choice.ownerRemainder())
                 .joinPrice(choice.joinPrice())
                 .remainderPrice(choice.remainderPrice())
+                // The service-fee model's marker: F frozen as charged, no gross-up, no rounding.
+                .serviceFee(choice.fee())
                 .remainderStatus(GameTeam.RemainderStatus.UNPAID)
                 .build();
     }

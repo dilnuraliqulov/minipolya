@@ -232,7 +232,7 @@ class TeamGameOperationMappingTest {
 
     private void onlyReleased(String holdId) {
         verify(paymentProvider).releaseHold(holdId);
-        verify(paymentProvider, never()).captureHold(anyString());
+        verify(paymentProvider, never()).captureHold(anyString(), any());
         verify(paymentProvider, never()).reverse(anyString(), any());
     }
 
@@ -285,7 +285,7 @@ class TeamGameOperationMappingTest {
 
         service.cancelByLeader(game, LEADER_A_ID);
 
-        verify(paymentProvider).captureHold("txn-a");
+        verify(paymentProvider).captureHold(eq("txn-a"), any());
         verify(paymentProvider, never()).releaseHold(anyString());
         verify(paymentProvider, never()).reverse(anyString(), any());
         assertThat(ledger.getFirst().getStatus()).isEqualTo(Payment.Status.CAPTURED);
@@ -310,7 +310,7 @@ class TeamGameOperationMappingTest {
 
         verify(paymentProvider).reverse(eq("txn-b"), anyString());
         verify(paymentProvider, never()).reverse(eq("txn-a"), anyString());
-        verify(paymentProvider, never()).captureHold(anyString());
+        verify(paymentProvider, never()).captureHold(anyString(), any());
         verify(paymentProvider, never()).releaseHold(anyString());
     }
 
@@ -323,7 +323,7 @@ class TeamGameOperationMappingTest {
         // The leaver's money is already taken and simply kept; the other team stays in.
         verify(paymentProvider, never()).reverse(anyString(), any());
         verify(paymentProvider, never()).releaseHold(anyString());
-        verify(paymentProvider, never()).captureHold(anyString());
+        verify(paymentProvider, never()).captureHold(anyString(), any());
     }
 
     @Test

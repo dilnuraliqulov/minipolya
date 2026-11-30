@@ -29,6 +29,12 @@ public interface StadiumRepository extends JpaRepository<Stadium, UUID>, JpaSpec
 
     long countByStatus(String status);
 
+    /** Stadiums whose own minimum is at most {@code amount} tiyin (a settings preview). */
+    List<Stadium> findByMinBookingAmountLessThanEqual(long amount);
+
+    /** Stadiums with no minimum of their own: they use the platform default. */
+    List<Stadium> findByMinBookingAmountIsNull();
+
     long countByOwnerId(UUID ownerId);
 
     /** {@code [ownerId, count]} of the stadiums each of several users owns. */

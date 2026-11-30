@@ -46,8 +46,12 @@ public class AdminPaymentResponse {
     private Long atmosFee;
     /** What the owner keeps after ATMOS; {@code ownerNet + platformNet + atmosFee = amount}. */
     private Long ownerNet;
-    /** What the platform keeps after ATMOS: exactly the fee on a team payment. */
+    /** What the platform keeps after ATMOS: its fee part less ATMOS's rate on it. */
     private Long platformNet;
+    /** What ATMOS takes of the owner's part ({@code ownerAmount − ownerNet}); 0 for cash. */
+    private Long ownerAtmosFee;
+    /** What ATMOS takes of the platform's part ({@code platformAmount − platformNet}); 0 for cash. */
+    private Long platformAtmosFee;
     private Long providerCommission;
 
     /** A hold: when it lapses at the provider if nobody settles it (UTC). */
@@ -55,6 +59,8 @@ public class AdminPaymentResponse {
     /** A team-game payment: the team it belongs to, and its side ({@code a} / {@code b}). */
     private UUID gameTeamId;
     private uz.minipolya.minipolya_backend.entity.GameParticipant.Side teamSide;
+    /** A team-game payment: the option its team chose ({@code minimum} / {@code full}); absent on older teams. */
+    private uz.minipolya.minipolya_backend.entity.GameTeam.PaymentOption teamPaymentOption;
     private Integer commissionPercent;
 
     private Payment.Method method;

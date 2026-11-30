@@ -51,13 +51,13 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
 | `bindCardInit(cardNumber, expiry)` → bindingId, maskedPhone | `POST /partner/bind-card/init` |
 | `bindCardConfirm(bindingId, otp)` → cardToken, cardId, maskedPan, expiry | `POST /partner/bind-card/confirm` |
 | `removeCard(cardId, cardToken)` | `POST /partner/remove-card` |
-| `charge(splits, token \| number+expiry, account)` → transaction ids, needs OTP without a token | one split (every booking, remainder and staging-collapsed payment): `POST /merchant/pay/create` + `pre-apply`; two or more (a team game's owner + platform): `POST /merchant/bulk/pay/create` + `pre-apply` |
+| `charge(splits, token \| number+expiry, account)` → transaction ids, needs OTP without a token | one split (a remainder, a booking from before the service-fee model, a staging-collapsed payment): `POST /merchant/pay/create` + `pre-apply`; two (an ordinary booking's first payment — owner P or M − S, platform S; a team's join — owner, platform F): `POST /merchant/bulk/pay/create` + `pre-apply` |
 | `confirmCharge(transactionIds, otp)` → successTransIds, commission, ofdUrl | one transaction id: `POST /merchant/pay/apply`; several: `POST /merchant/bulk/pay/apply` |
 | `getCharge(transactionId)` — after a lost answer | `POST /merchant/pay/get` |
 | `reverse(successTransId, reason)` — the whole transaction | `POST /merchant/pay/reverse` |
 | `hold(splits, cardToken, account, durationMinutes)` → holdId | `POST /hold/multiple/create` (no `/merchant` prefix) |
 | `confirmHold(holdId, otp)` | `PUT /hold/multiple/apply/{id}` |
-| `captureHold(holdId)` — always the full amount | `POST /hold/{id}` |
+| `captureHold(holdId, receipt)` — always the full amount, with the receipt's lines | `POST /hold/{id}` with `ofd_items` (one per split) when the OFD codes are set; the answer's `ofd_url` is saved |
 | `releaseHold(holdId)` | `DELETE /hold/{id}` (`send_cancel_sms=true`); `OK`, `-145` and `-144` all mean released |
 | `getHold(holdId)` | `GET /hold/{id}`; `-142` is "created, not applied"; a `store_transaction` with a `success_trans_id` is **captured**, `confirmed` without one **held** (TODO(ATMOS): unverified on the sandbox) |
 
@@ -100,8 +100,15 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
   ATMOS answers only calls from an IP it has allowed, so the credentials work on the
   deployed server and nowhere else. Token from `POST /token`
   (Basic auth, `client_credentials`), cached until `expires_in` − 5 min; a 401 refreshes
-  it once. `ofd_items` are sent only when `ATMOS_OFD_CODE_RENTAL` and
-  `ATMOS_OFD_CODE_SERVICE` are both set; `ofd_url` is saved on the payment.
+  it once. **Fiscal receipts (`ofd_items`)** are sent only when `ATMOS_OFD_CODE_RENTAL` and
+  `ATMOS_OFD_CODE_SERVICE` are both set, **one line per split**: the pitch rental (the owner's
+  part, `ATMOS_OFD_CODE_RENTAL`, "Pitch rental") and the service fee (the platform's part,
+  `ATMOS_OFD_CODE_SERVICE`, "MiniPolya service"). A booking's first payment therefore carries
+  two lines (per `params` item of the bulk create), a remainder one rental line (single
+  create), a team's hold two lines **on the capture** (`POST /hold/{id}` — the docs' sample puts
+  `ofd_items` there, not on the create), and a staging-collapsed single payment both lines.
+  `ofd_url` is saved on the payment (single apply and capture answer it; the bulk apply does
+  not, per the docs) and shown to the player as `ofdUrl` on the booking / team.
 - **What a refusal writes down.** A request body is never logged. A **response** body is,
   but only when ATMOS did not say OK: the line carries the method, the path, the HTTP
   status, the result code, its description and the body with every card field redacted by
@@ -230,6 +237,23 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
 - A refund is a NEW row with the negative gross (fee included) and `refund_reason`.
 - Payment types: `booking`, `remainder`, `team_game`, `game_share`, `service_fee`,
   `refund`; `game_team_id` ties a team game's payments to its (game, team).
+
+### Which ATMOS calls each payment makes (the service-fee model)
+
+| Payment | Splits | ATMOS |
+|---|---|---|
+| Ordinary booking, first payment (full P + S, or minimum M), and its retry | owner (P, or M − S) + platform (S) | `bulk/pay/create` (2 items) → `bulk/pay/pre-apply` → `bulk/pay/apply`, then `PaymentSettler` |
+| Booking remainder (`P − (M − S)`) | owner only | `pay/create` → `pay/pre-apply` → `pay/apply`, then `PaymentSettler` |
+| Team create | owner (P/2, or M − F) + platform (F) | `POST /hold/multiple/create` (2 items: owner's recipient, `ATMOS_PLATFORM_RECIPIENT_ID`) → `PUT /hold/multiple/apply/{id}` |
+| Team join | the same 2 splits for the joiner's chosen amount | bulk charge as above, then **capture** the creator's hold (`POST /hold/{id}`, with the receipt lines); the reconcile job settles either if unclear |
+| Team remainder | owner only | single payment |
+| Cancellations, timeouts, slot taken | — | `DELETE /hold/{id}` for a hold, `pay/reverse` of **every** `success_trans_id` of a settled payment |
+| Staging, `ATMOS_PLATFORM_RECIPIENT_ID` empty (or an owner without a recipient) | collapsed | one single payment / one hold item to `ATMOS_STORE_ID`, same total, both receipt lines; under `prod` a missing platform recipient fails startup |
+
+Nothing ever holds or charges more than the chosen option. The Hold API is **not enabled for
+our key yet** (HTTP 403, gateway fault 900908 "API Subscription validation failed"): a team
+game's create answers the 502 service message until ATMOS enables it — deliberately not
+worked around.
 
 ### Team game money → ATMOS operations
 
@@ -393,14 +417,19 @@ credentials or access tokens. The request DTOs and provider records override
 
 - [ ] What does `GET /hold/{id}` answer **after a capture**? Until the sandbox shows it, a hold
       not reported held or captured after a capture was asked for is `needs_review`.
-- [ ] **`POST /hold/multiple/create` answers HTTP 403** from the server, with a token
-      `merchant/pay/create` accepts. Is the holding API on our sandbox subscription? The
-      backend now logs the gateway's fault body; `deploy/atmos-smoke.sh --hold` reproduces it.
+- [ ] **The Hold API is not on our subscription**: `POST /hold/multiple/create` answers HTTP
+      403 with gateway fault **900908 "API Subscription validation failed"**. ATMOS has to
+      enable it for our key; `deploy/atmos-smoke.sh --hold` prints the body.
+- [ ] **Bulk payments on the sandbox**: now every ordinary booking's first payment is a bulk of
+      two items. `deploy/atmos-smoke.sh --bulk` runs one (45 000 + 5 000 so'm on our own store).
 - [ ] How long may a hold last? Capped at `ATMOS_HOLD_MAX_MINUTES` (7 days) meanwhile.
 - [ ] `store_id` vs `terminal_id`: which identifies a split's recipient (the bulk and
       hold requests use `store_id`, the responses `terminal_id`).
 - [ ] Bulk `pay/create`: `store_id` per `params` item (the table) or one at the top (the
-      example)? We send both. Are `ofd_items` accepted per item?
+      example)? We send both. **Are `ofd_items` accepted per item?** Not documented for bulk;
+      we send one line per item. And does the bulk apply answer an `ofd_url`?
+- [ ] **A multiple hold's receipt**: one `ofd_items` list (both lines) on the capture of the
+      parent — is that right, or per item?
 - [ ] `amount`: a number (bulk example) or a string (hold examples)? We follow each example.
 - [ ] The OTP to send when applying a token payment or hold — the docs show `111111`.
 - [ ] Do hold capture/cancel/get take the multi-hold `parent_id` or each item's `hold_id`?

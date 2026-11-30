@@ -5,16 +5,18 @@ package uz.minipolya.minipolya_backend.util;
  * is tiyin.
  *
  * <ul>
- *   <li>An <b>ordinary booking</b> (and a friends game without a service fee): the platform
- *       takes nothing — the whole payment is the owner's split ({@link #toOwner}). ATMOS
- *       takes its fee from it; the rounding remainder is the owner's.</li>
- *   <li>A <b>team game</b> (and a friends game with a service fee): the platform's split is
- *       its fixed fee grossed up, {@code ceil(fee * 10000 / (10000 - bps))}, so after ATMOS
- *       the platform nets exactly that fee; everything else, rounding included, is the
- *       owner's ({@link #withPlatformFee}).</li>
+ *   <li>A payment that is all the owner's ({@link #toOwner}): a booking's remainder, a team's
+ *       remainder, a booking made before the service-fee model.</li>
+ *   <li>A payment carrying the platform's fee ({@link #withPlatformFee}): an ordinary
+ *       booking's first payment (fee S), a team's joining payment (fee F), a friends-game
+ *       share with a service fee. The platform's split is <b>exactly</b> the fee — nothing is
+ *       grossed up — and the rest is the owner's. ATMOS takes its rate from <b>each</b>
+ *       split, so each side bears its own card fee.</li>
  * </ul>
  *
  * {@code ownerAmount + platformAmount == playerAmount} always, and neither is negative.
+ * Example: 205 000 so'm = owner 200 000 + platform 5 000; at 1.5 % ATMOS takes 3 000 + 75,
+ * so the owner nets 197 000 and the platform 4 925.
  *
  * @param playerAmount   what the card is charged
  * @param ownerAmount    the owner's split
@@ -34,25 +36,23 @@ public record CardFeeSplit(long playerAmount, long ownerAmount, long platformAmo
         }
     }
 
-    /** The whole payment to the owner: an ordinary booking, a remainder, a fee-free friends game. */
+    /** The whole payment to the owner: a remainder, a fee-free friends game, an older booking. */
     public static CardFeeSplit toOwner(long playerAmount, int cardFeeBps) {
-        return new CardFeeSplit(playerAmount, playerAmount, 0,
-                playerAmount - PriceCalculator.netAfterFee(playerAmount, cardFeeBps));
+        return new CardFeeSplit(playerAmount, playerAmount, 0, PriceCalculator.feeOf(playerAmount, cardFeeBps));
     }
 
     /**
-     * The platform's fixed fee grossed up to its split, the rest to the owner. A fee of 0
-     * is {@link #toOwner}.
+     * The platform's fee as its own split — exactly {@code platformFee}, never more than the
+     * payment — and the rest to the owner. A fee of 0 is {@link #toOwner}.
      */
     public static CardFeeSplit withPlatformFee(long playerAmount, long platformFee, int cardFeeBps) {
         if (platformFee <= 0) {
             return toOwner(playerAmount, cardFeeBps);
         }
-        long platform = PriceCalculator.grossUp(platformFee, cardFeeBps);
+        long platform = Math.min(platformFee, playerAmount);
         long owner = playerAmount - platform;
-        long fee = playerAmount - PriceCalculator.netAfterFee(owner, cardFeeBps)
-                - PriceCalculator.netAfterFee(platform, cardFeeBps);
-        return new CardFeeSplit(playerAmount, owner, platform, fee);
+        return new CardFeeSplit(playerAmount, owner, platform,
+                PriceCalculator.feeOf(owner, cardFeeBps) + PriceCalculator.feeOf(platform, cardFeeBps));
     }
 
     /** What the owner keeps of this payment once ATMOS has taken its fee. */

@@ -89,6 +89,9 @@ public class AdminPaymentService {
         response.setOwnerNet(nets.ownerNet());
         response.setPlatformNet(nets.platformNet());
         response.setAtmosFee(nets.atmosFee());
+        // "Taqsimot" per part: what ATMOS takes of the owner's part and of the platform's.
+        response.setOwnerAtmosFee(zeroIfNull(payment.getOwnerAmount()) - nets.ownerNet());
+        response.setPlatformAtmosFee(zeroIfNull(payment.getPlatformAmount()) - nets.platformNet());
         return response;
     }
 

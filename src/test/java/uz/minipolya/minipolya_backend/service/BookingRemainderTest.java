@@ -234,7 +234,7 @@ class BookingRemainderTest {
         service.payRemainder(USER_ID, BOOKING_ID, CARD_ID);
 
         verify(paymentService).chargeForBooking(any(Booking.class), any(SavedCard.class),
-                argThat(split -> split != null && split.playerAmount() == TestPrices.card(REMAINDER)
+                argThat(split -> split != null && split.playerAmount() == TestPrices.legacy(REMAINDER)
                         && split.playerAmount() - split.atmosFee() == REMAINDER),
                 eq(Payment.PaymentType.REMAINDER));
     }

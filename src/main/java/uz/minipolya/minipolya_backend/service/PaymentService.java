@@ -385,10 +385,13 @@ public class PaymentService {
             return row;
         }
         try {
-            HoldOutcome outcome = paymentProvider.captureHold(row.getProviderTxnId());
+            HoldOutcome outcome = paymentProvider.captureHold(row.getProviderTxnId(), receiptLines(row));
             row.setStatus(Payment.Status.CAPTURED);
             if (outcome.commission() != null) {
                 row.setProviderCommission(outcome.commission());
+            }
+            if (outcome.ofdUrl() != null) {
+                row.setOfdUrl(outcome.ofdUrl());
             }
             log.info("Hold captured: paymentId={} amount={}", row.getId(), row.getAmount());
         } catch (HoldCancelledException | HoldExpiredException ex) {
@@ -518,6 +521,21 @@ public class PaymentService {
         return false;
     }
 
+    /**
+     * The fiscal receipt lines of a stored row, one per split: the owner's part (pitch rental)
+     * and the platform's (service fee). Amounts only — the receipt names no recipient.
+     */
+    public static List<Split> receiptLines(Payment row) {
+        List<Split> lines = new ArrayList<>(2);
+        if (row.getOwnerAmount() != null && row.getOwnerAmount() > 0) {
+            lines.add(Split.owner(null, row.getOwnerAmount()));
+        }
+        if (row.getPlatformAmount() != null && row.getPlatformAmount() > 0) {
+            lines.add(Split.platform(row.getPlatformAmount()));
+        }
+        return lines;
+    }
+
     /** The provider splits of a row: the owner's to the owner's recipient, the platform's to the platform. */
     private List<Split> splitsOf(Payment row) {
         List<Split> splits = new ArrayList<>(2);
@@ -530,14 +548,9 @@ public class PaymentService {
         return splits;
     }
 
-    /** What players pay for this owner price: a quote. */
-    public long cardPrice(long net) {
-        return cardPricing.playerAmount(net);
-    }
-
     /**
-     * What a team's card is charged (or held) on joining: {@code playerAmount(advance + fee)};
-     * the platform's split nets exactly the fee after ATMOS, the rest is the owner's.
+     * What a team's card is charged (or held) on joining: its stored join price; the platform's
+     * split is exactly the team's frozen fee F, the rest is the owner's.
      */
     public CardFeeSplit joinSplit(GameTeam gameTeam) {
         return cardPricing.joinSplit(gameTeam);
@@ -555,7 +568,7 @@ public class PaymentService {
         paymentRepository.save(held);
         HoldOutcome outcome;
         try {
-            outcome = paymentProvider.captureHold(held.getProviderTxnId());
+            outcome = paymentProvider.captureHold(held.getProviderTxnId(), receiptLines(held));
         } catch (HoldCancelledException | HoldExpiredException ex) {
             // Nothing is reserved any more: the money was never taken.
             held.setStatus(Payment.Status.RELEASED);
@@ -566,6 +579,9 @@ public class PaymentService {
         held.setStatus(Payment.Status.CAPTURED);
         if (outcome.commission() != null) {
             held.setProviderCommission(outcome.commission());
+        }
+        if (outcome.ofdUrl() != null) {
+            held.setOfdUrl(outcome.ofdUrl());
         }
         Payment saved = paymentRepository.save(held);
         log.info("Hold captured: paymentId={} amount={}", held.getId(), held.getAmount());

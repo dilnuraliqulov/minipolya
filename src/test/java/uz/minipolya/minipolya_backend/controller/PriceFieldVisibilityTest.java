@@ -43,7 +43,7 @@ class PriceFieldVisibilityTest {
 
     private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
     private static final long OWNER_PRICE = 20_000_000L;
-    private static final long PLAYER_PRICE = 20_500_000L; // playerAmount(20 000 000) at 150 bps, step 5 000 so'm
+    private static final long PLAYER_PRICE = 20_000_000L; // the owner's price, shown exactly as set
 
     /** Fields a player response must never carry, at any depth. */
     private static final List<String> BREAKDOWN = List.of(
@@ -100,19 +100,21 @@ class PriceFieldVisibilityTest {
                 .andExpect(jsonPath("$.data.content[0].pricePerHour").value(PLAYER_PRICE)));
         assertPlayerSafe(mvc.perform(get("/api/stadiums/" + stadium.getId()))
                 .andExpect(jsonPath("$.data.pricePerHour").value(PLAYER_PRICE))
-                .andExpect(jsonPath("$.data.minBookingAmount").value(5_500_000)));
+                .andExpect(jsonPath("$.data.minBookingAmount").value(5_000_000)));
 
         mvc.perform(get("/api/owner/stadiums").header("Authorization", ownerToken))
                 .andExpect(jsonPath("$.data[0].pricePerHour").value(OWNER_PRICE))
                 .andExpect(jsonPath("$.data[0].playerPrice").value(PLAYER_PRICE))
                 .andExpect(jsonPath("$.data[0].cardFee").doesNotExist())
-                .andExpect(jsonPath("$.data[0].ownerReceives").doesNotExist());
+                // What the owner receives of an hour paid by card: 200 000 − 1.5 % = 197 000.
+                .andExpect(jsonPath("$.data[0].ownerReceives").value(19_700_000))
+                .andExpect(jsonPath("$.data[0].atmosFee").doesNotExist());
 
         mvc.perform(get("/api/admin/stadiums/" + stadium.getId()).header("Authorization", adminToken))
                 .andExpect(jsonPath("$.data.pricePerHour").value(OWNER_PRICE))
                 .andExpect(jsonPath("$.data.playerPrice").value(PLAYER_PRICE))
-                .andExpect(jsonPath("$.data.ownerReceives").value(20_192_500))
-                .andExpect(jsonPath("$.data.atmosFee").value(307_500))
+                .andExpect(jsonPath("$.data.ownerReceives").value(19_700_000))
+                .andExpect(jsonPath("$.data.atmosFee").value(300_000))
                 .andExpect(jsonPath("$.data.cardFee").doesNotExist());
     }
 
@@ -129,11 +131,11 @@ class PriceFieldVisibilityTest {
                 .startTime(LocalTime.of(18, 0)).endTime(LocalTime.of(23, 0)).pricePerHour(30_000_000L).build());
 
         assertPlayerSafe(mvc.perform(get("/api/stadiums/" + stadium.getId() + "/pricing"))
-                .andExpect(jsonPath("$.data[0].pricePerHour").value(30_500_000)));
+                .andExpect(jsonPath("$.data[0].pricePerHour").value(30_000_000)));
 
         mvc.perform(get("/api/owner/stadiums/" + stadium.getId() + "/pricing").header("Authorization", ownerToken))
                 .andExpect(jsonPath("$.data[0].pricePerHour").value(30_000_000))
-                .andExpect(jsonPath("$.data[0].playerPrice").value(30_500_000))
+                .andExpect(jsonPath("$.data[0].playerPrice").value(30_000_000))
                 .andExpect(jsonPath("$.data[0].cardFee").doesNotExist());
     }
 
@@ -187,9 +189,9 @@ class PriceFieldVisibilityTest {
 
         Game casual = data.casualGame(stadium, player, tomorrowAt(10));
         assertPlayerSafe(mvc.perform(get("/api/games/" + casual.getId()).header("Authorization", playerToken))
-                // 200 000 / 10 players = 20 000 so'm → 25 000 as one price (5 000 so'm step)
-                .andExpect(jsonPath("$.data.price").value(2_500_000))
-                .andExpect(jsonPath("$.data.totalPrice").value(25_000_000)));
+                // 200 000 / 10 players = 20 000 so'm, no gross-up and no rounding
+                .andExpect(jsonPath("$.data.price").value(2_000_000))
+                .andExpect(jsonPath("$.data.totalPrice").value(20_000_000)));
 
         mvc.perform(get("/api/admin/games/" + game.getId()).header("Authorization", adminToken))
                 .andExpect(jsonPath("$.data.teams[0].price").value(8_000_000))

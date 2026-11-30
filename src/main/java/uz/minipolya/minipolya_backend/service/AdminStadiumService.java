@@ -118,7 +118,7 @@ public class AdminStadiumService {
     /**
      * D3: the deposit and the cancellation window, agreed with the owner by phone. Any status.
      * {@code minBookingAmount} null is the platform default ({@code default_min_booking_amount}, T2),
-     * else more than the team-game fee, at least
+     * else more than both service fees (S and F), at least
      * {@link Stadium#MIN_BOOKING_AMOUNT_FLOOR} and at most the hour's price; {@code cancellationHours}
      * 0–{@value #MAX_CANCELLATION_HOURS}. Audited {@code STADIUM_BOOKING_TERMS_CHANGED} with old → new,
      * nothing when nothing changed. Answers the admin detail, as {@link #get} does.
@@ -137,11 +137,13 @@ public class AdminStadiumService {
         if (minimum != null && stadium.getPricePerHour() != null && minimum > stadium.getPricePerHour()) {
             throw new BadRequestException("minBookingAmount must not be more than pricePerHour");
         }
-        long teamFee = cardPricing.teamGameFee();
-        if (minimum != null && minimum <= teamFee) {
-            // T2: a team's minimum payment is the fee plus the owner's part of it.
-            throw new BadRequestException("minBookingAmount must be more than the team game platform fee ("
-                    + uz.minipolya.minipolya_backend.util.Soum.of(teamFee) + ")");
+        // The minimum includes the platform's fee (S on a booking, F per team), so a minimum at
+        // or below a fee would leave the owner nothing now: it must be above both fees in force.
+        // (A later fee change may still overtake it; the option is then hidden until it is raised.)
+        long highestFee = Math.max(cardPricing.teamGameFee(), cardPricing.bookingServiceFee());
+        if (minimum != null && minimum <= highestFee) {
+            throw new BadRequestException("minBookingAmount must be more than the service fees ("
+                    + uz.minipolya.minipolya_backend.util.Soum.of(highestFee) + ")");
         }
         if (hours == null) {
             throw new BadRequestException("cancellationHours is required");

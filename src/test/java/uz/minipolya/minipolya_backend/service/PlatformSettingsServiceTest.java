@@ -41,7 +41,8 @@ class PlatformSettingsServiceTest {
         repository = mock(PlatformSettingsRepository.class);
         auditService = mock(AuditService.class);
         PlatformSettingsMapper mapper = new PlatformSettingsMapperImpl();
-        service = new PlatformSettingsService(repository, mapper, auditService);
+        service = new PlatformSettingsService(repository, mapper, auditService,
+                mock(uz.minipolya.minipolya_backend.repository.StadiumRepository.class));
 
         when(repository.findAll()).thenReturn(List.of(settings()));
         when(repository.save(any(PlatformSettings.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -116,23 +117,26 @@ class PlatformSettingsServiceTest {
     }
 
     @Test
-    void theCardFeeDefaultsTo150BpsAndA5000SomStep() {
+    void theCardFeeDefaultsTo150BpsAndTheBookingFeeTo5000Som() {
         PlatformSettingsResponse response = service.get();
 
         assertThat(response.getCardFeeBps()).isEqualTo(150);
-        assertThat(response.getPaymentRoundingStep()).isEqualTo(500_000L);
+        assertThat(response.getBookingServiceFee()).isEqualTo(500_000L);
     }
 
     @Test
-    void changingTheCardFeeIsAuditedWithOldAndNewValues() {
+    void changingTheFeesIsAuditedWithOldAndNewValues() {
         PlatformSettingsResponse response = service.update(UpdatePlatformSettingsRequest.builder()
-                .cardFeeBps(200).paymentRoundingStep(50_000L).build(), ADMIN_ID);
+                .cardFeeBps(200).bookingServiceFee(700_000L).teamGamePlatformFee(3_000_000L).build(), ADMIN_ID);
 
         assertThat(response.getCardFeeBps()).isEqualTo(200);
-        assertThat(response.getPaymentRoundingStep()).isEqualTo(50_000L);
-        assertThat(Audited.one(auditService, AuditAction.SETTINGS_CHANGED).getChanges()).containsExactly(
-                new AuditChange("cardFeeBps", 150L, 200L),
-                new AuditChange("paymentRoundingStep", 500_000L, 50_000L));
+        assertThat(response.getBookingServiceFee()).isEqualTo(700_000L);
+        AuditEntry entry = Audited.one(auditService, AuditAction.SETTINGS_CHANGED);
+        assertThat(entry.getActorId()).isEqualTo(ADMIN_ID);
+        assertThat(entry.getChanges()).containsExactly(
+                new AuditChange("bookingServiceFee", 500_000L, 700_000L),
+                new AuditChange("teamGamePlatformFee", 2_500_000L, 3_000_000L),
+                new AuditChange("cardFeeBps", 150L, 200L));
     }
 
     @Test
@@ -147,10 +151,21 @@ class PlatformSettingsServiceTest {
     }
 
     @Test
-    void rejectsARoundingStepBelowOneTiyin() {
+    void theFeesAreWholeSomFromZeroTo100000() {
+        assertThat(service.update(UpdatePlatformSettingsRequest.builder()
+                .bookingServiceFee(0L).teamGamePlatformFee(10_000_000L).build(), ADMIN_ID)
+                .getBookingServiceFee()).isZero();
         assertThatThrownBy(() -> service.update(
-                UpdatePlatformSettingsRequest.builder().paymentRoundingStep(0L).build(), ADMIN_ID))
-                .isInstanceOf(BadRequestException.class).hasMessageContaining("paymentRoundingStep");
+                UpdatePlatformSettingsRequest.builder().bookingServiceFee(10_000_100L).build(), ADMIN_ID))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("bookingServiceFee must be between 0 and 100 000 so'm");
+        assertThatThrownBy(() -> service.update(
+                UpdatePlatformSettingsRequest.builder().bookingServiceFee(-100L).build(), ADMIN_ID))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("bookingServiceFee");
+        assertThatThrownBy(() -> service.update(
+                UpdatePlatformSettingsRequest.builder().teamGamePlatformFee(2_500_050L).build(), ADMIN_ID))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("teamGamePlatformFee must be a whole number of so'm");
     }
 
     @Test

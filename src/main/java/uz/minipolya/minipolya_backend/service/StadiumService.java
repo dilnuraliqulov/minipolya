@@ -180,6 +180,8 @@ public class StadiumService {
         rows.forEach(r -> {
             if (r.getPricePerHour() != null) {
                 r.setPlayerPrice(pricing.playerAmount(r.getPricePerHour()));
+                // What the owner keeps of an hour paid by card, after ATMOS's fee on their part.
+                r.setOwnerReceives(pricing.ownerReceives(r.getPricePerHour()));
             }
         });
         return rows;
@@ -282,10 +284,16 @@ public class StadiumService {
         return r;
     }
 
-    /** The owner keeps seeing and editing their own price; the player price is alongside. */
+    /**
+     * The owner keeps seeing and editing their own price; the price players see (the same, as
+     * set) is alongside, and what the owner receives of an hour paid by card once ATMOS has
+     * taken its fee on the owner's part. The platform's service fee is not the owner's and is
+     * not shown here.
+     */
     private StadiumDetailResponse ownerPrices(StadiumDetailResponse r) {
         if (r != null && r.getPricePerHour() != null) {
             r.setPlayerPrice(cardPricing.playerAmount(r.getPricePerHour()));
+            r.setOwnerReceives(cardPricing.ownerReceives(r.getPricePerHour()));
         }
         if (r != null) {
             // minBookingAmount stays as set (null = the platform default); the player figure

@@ -93,6 +93,11 @@ class TeamGamePaymentTest {
                 .feeAmount(FEE)
                 .advanceAmount(ADVANCE)
                 .remainderAmount(7_500_000L)
+                // Under the service-fee model: minimum 50 000 (F 25 000 inside), 75 000 later.
+                .paymentOption(GameTeam.PaymentOption.MINIMUM)
+                .joinPrice(FEE + ADVANCE)
+                .remainderPrice(7_500_000L)
+                .serviceFee(FEE)
                 .remainderStatus(GameTeam.RemainderStatus.UNPAID)
                 .build();
         card = SavedCard.builder().id(UUID.randomUUID()).user(leader)
@@ -109,13 +114,14 @@ class TeamGamePaymentTest {
         ArgumentCaptor<HoldRequest> request = ArgumentCaptor.forClass(HoldRequest.class);
         verify(paymentProvider).hold(request.capture());
         HoldRequest hold = request.getValue();
-        // fee + advance as one player price: the platform's split is its fee grossed up, so it
-        // nets exactly the fee after ATMOS; everything else, rounding included, is the owner's.
-        assertThat(hold.total()).isEqualTo(TestPrices.card(FEE + ADVANCE));
+        // Exactly the chosen amount, in two items: the owner's part on the owner's recipient,
+        // exactly F on the platform's. No gross-up: each part bears its own card fee.
+        assertThat(hold.total()).isEqualTo(FEE + ADVANCE);
         assertThat(hold.splits()).containsExactly(
-                Split.owner("rcp-owner", TestPrices.card(FEE + ADVANCE) - PriceCalculator.grossUp(FEE, 150)),
-                Split.platform(PriceCalculator.grossUp(FEE, 150)));
-        assertThat(PriceCalculator.netAfterFee(PriceCalculator.grossUp(FEE, 150), 150)).isEqualTo(FEE);
+                Split.owner("rcp-owner", ADVANCE),
+                Split.platform(FEE));
+        assertThat(payment.getCardFeeExpected())
+                .isEqualTo(PriceCalculator.feeOf(ADVANCE, 150) + PriceCalculator.feeOf(FEE, 150));
         assertThat(hold.cardToken()).isEqualTo("tok-a");
         assertThat(hold.durationMinutes()).isEqualTo(MINUTES);
         // Our payment id is the provider's account, so a retry can never hold twice.
@@ -175,12 +181,12 @@ class TeamGamePaymentTest {
 
         ArgumentCaptor<ChargeRequest> request = ArgumentCaptor.forClass(ChargeRequest.class);
         verify(paymentProvider).charge(request.capture());
-        assertThat(request.getValue().total()).isEqualTo(TestPrices.card(FEE + ADVANCE));
-        assertThat(request.getValue().splits().getFirst())
-                .isEqualTo(Split.owner("rcp-owner", TestPrices.card(FEE + ADVANCE) - PriceCalculator.grossUp(FEE, 150)));
+        assertThat(request.getValue().total()).isEqualTo(FEE + ADVANCE);
+        assertThat(request.getValue().splits())
+                .containsExactly(Split.owner("rcp-owner", ADVANCE), Split.platform(FEE));
         assertThat(request.getValue().account()).isEqualTo(payment.getId().toString());
         assertThat(payment.getCardFeeExpected()).isEqualTo(uz.minipolya.minipolya_backend.util.CardFeeSplit
-                .withPlatformFee(TestPrices.card(FEE + ADVANCE), FEE, 150).atmosFee());
+                .withPlatformFee(FEE + ADVANCE, FEE, 150).atmosFee());
         assertThat(payment.getStatus()).isEqualTo(Payment.Status.PAID);
         assertThat(payment.getProviderSuccessTxnIds()).isEqualTo("succ-txn-" + payment.getId());
     }
@@ -192,9 +198,9 @@ class TeamGamePaymentTest {
         ArgumentCaptor<ChargeRequest> request = ArgumentCaptor.forClass(ChargeRequest.class);
         verify(paymentProvider).charge(request.capture());
         // The remainder as players pay it, all of it the owner's: no platform split at all.
-        assertThat(request.getValue().total()).isEqualTo(TestPrices.card(7_500_000L));
+        assertThat(request.getValue().total()).isEqualTo(7_500_000L);
         assertThat(request.getValue().splits())
-                .containsExactly(Split.owner("rcp-owner", TestPrices.card(7_500_000L)));
+                .containsExactly(Split.owner("rcp-owner", 7_500_000L));
         assertThat(payment.getPlatformAmount()).isZero();
         assertThat(payment.getPaymentType()).isEqualTo(Payment.PaymentType.REMAINDER);
     }
@@ -207,14 +213,14 @@ class TeamGamePaymentTest {
 
         service.captureHeld(held);
 
-        verify(paymentProvider).captureHold("hold-a");
+        verify(paymentProvider).captureHold(org.mockito.ArgumentMatchers.eq("hold-a"), any());
         assertThat(held.getStatus()).isEqualTo(Payment.Status.CAPTURED);
     }
 
     @Test
     void aLapsedHoldCannotBeCaptured() {
         Payment held = heldPayment();
-        when(paymentProvider.captureHold("hold-a")).thenThrow(new HoldExpiredException("HOLD_EXPIRED"));
+        when(paymentProvider.captureHold(org.mockito.ArgumentMatchers.eq("hold-a"), any())).thenThrow(new HoldExpiredException("HOLD_EXPIRED"));
 
         assertThatThrownBy(() -> service.captureHeld(held)).isInstanceOf(HoldExpiredException.class);
         // Nothing is reserved any more: the money was never taken.

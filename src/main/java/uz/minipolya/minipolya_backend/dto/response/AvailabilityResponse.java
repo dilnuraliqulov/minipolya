@@ -64,19 +64,28 @@ public class AvailabilityResponse {
          * When several apply: past, then booked, then closed.
          */
         private String status;
-        private Long pricePerHour;      // the one price the player pays for this hour; null if not available
-        private Long originalPrice;     // the player price before the discount; null if no promotion
+        /** The owner's price for this hour, exactly as set (promotion applied); null if not available. */
+        private Long pricePerHour;
+        private Long originalPrice;     // the owner's price before the discount; null if no promotion
         private Integer discountPercent; // null if no promotion
         private String promotionName;    // null if no promotion
+        /** The platform's service fee S on a booking of this hour (the setting in force); free slots only. */
+        private Long serviceFee;
+        /** What a FULL booking of this hour charges: {@code pricePerHour + serviceFee}; free slots only. */
+        private Long totalAmount;
         /**
-         * E3: the deposit a MINIMUM booking of this hour charges now (player tiyin), computed
-         * exactly as {@code POST /api/bookings} charges it ({@code CardPricing.deposit}).
-         * Present only on a free slot of a stadium with a minimum whose deposit is below the
-         * slot's price; absent means full payment only.
+         * What a MINIMUM booking of this hour charges now: the stadium's effective minimum M
+         * (which includes S), exactly as {@code POST /api/bookings} charges it. Present only when
+         * the minimum is offered ({@code S < M < pricePerHour + S}); absent means full only.
          */
         private Long depositAmount;
-        /** E3: what is left after the deposit ({@code pricePerHour - depositAmount}); absent with it. */
+        /** What is left after the minimum: {@code totalAmount - depositAmount}; absent with it. */
         private Long remainderAmount;
+        /**
+         * Why only the full payment is offered on a free slot: {@code minimum_not_above_fee} or
+         * {@code minimum_not_below_full}. Absent when the minimum is offered.
+         */
+        private String minimumUnavailableReason;
         private boolean hasWaitingGame;
         private UUID waitingGameId;
         private String waitingGameType;

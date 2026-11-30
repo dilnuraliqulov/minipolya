@@ -246,8 +246,8 @@ class TeamGameRemainderTest {
         assertThat(teams).hasSize(2);
         GameTeamResponse a = teams.stream().filter(t -> t.getSide() == Side.A).findFirst().orElseThrow();
         // One price for joining and one for the remainder, as players pay them.
-        assertThat(a.getPrice()).isEqualTo(TestPrices.card(FEE + ADVANCE));
-        assertThat(a.getRemainderAmount()).isEqualTo(TestPrices.card(REMAINDER));
+        assertThat(a.getPrice()).isEqualTo(TestPrices.legacy(FEE + ADVANCE));
+        assertThat(a.getRemainderAmount()).isEqualTo(TestPrices.legacy(REMAINDER));
         assertThat(a.getRemainderStatus()).isEqualTo("paid");
         assertThat(a.getTeamName()).isEqualTo("Team A");
         // No breakdown for players.
@@ -268,7 +268,7 @@ class TeamGameRemainderTest {
         GameTeamResponse a = service.teamsForAdmin(game).stream()
                 .filter(t -> t.getSide() == Side.A).findFirst().orElseThrow();
 
-        assertThat(a.getPrice()).isEqualTo(TestPrices.card(FEE + ADVANCE));
+        assertThat(a.getPrice()).isEqualTo(TestPrices.legacy(FEE + ADVANCE));
         assertThat(a.getPlatformFee()).isEqualTo(FEE);
         assertThat(a.getOwnerAdvance()).isEqualTo(ADVANCE);
         assertThat(a.getOwnerRemainder()).isEqualTo(REMAINDER);

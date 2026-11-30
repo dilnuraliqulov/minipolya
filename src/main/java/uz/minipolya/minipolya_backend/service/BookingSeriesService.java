@@ -212,7 +212,9 @@ public class BookingSeriesService {
                 .endsAt(endsAt)
                 .durationHours(Booking.HOURS)
                 .price(price)
-                .cardPrice(cardPricing.playerAmount(price))
+                // P + S, S frozen on the booking like any app booking's.
+                .cardPrice(price + cardPricing.bookingServiceFee())
+                .serviceFee(cardPricing.bookingServiceFee())
                 .bookingSeriesId(series.getId())
                 .expiresAt(now.plusMinutes(appProperties.getBooking().getHoldExpiryMinutes()))
                 .build();

@@ -225,8 +225,9 @@ class TeamGameCreateTest {
         GameTeam sideA = savedGameTeam();
         assertThat(sideA.getPaymentOption()).isEqualTo(GameTeam.PaymentOption.MINIMUM);
         assertThat(sideA.getAdvanceAmount()).isEqualTo(2_500_000L);     // M − F
-        assertThat(sideA.getJoinPrice()).isEqualTo(5_500_000L);         // 55 000 so'm held
-        assertThat(sideA.getRemainderPrice()).isEqualTo(7_500_000L);    // 130 000 − 55 000
+        assertThat(sideA.getJoinPrice()).isEqualTo(5_000_000L);         // 50 000 so'm held (F inside)
+        assertThat(sideA.getRemainderPrice()).isEqualTo(7_500_000L);    // 125 000 − 50 000
+        assertThat(sideA.getServiceFee()).isEqualTo(2_500_000L);        // F frozen on the team
     }
 
     @Test
@@ -240,7 +241,7 @@ class TeamGameCreateTest {
         assertThat(sideA.getPaymentOption()).isEqualTo(GameTeam.PaymentOption.FULL);
         assertThat(sideA.getAdvanceAmount()).isEqualTo(10_000_000L);    // P/2
         assertThat(sideA.getRemainderAmount()).isZero();
-        assertThat(sideA.getJoinPrice()).isEqualTo(13_000_000L);        // 130 000 so'm held
+        assertThat(sideA.getJoinPrice()).isEqualTo(12_500_000L);        // 125 000 so'm held
         assertThat(sideA.getRemainderPrice()).isZero();
     }
 }

@@ -115,6 +115,14 @@ public class GameTeam {
     @Column(name = "remainder_price")
     private Long remainderPrice;
 
+    /**
+     * The fee F of this team under the service-fee model (changeset 057), frozen: then
+     * {@code joinPrice + remainderPrice = P/2 + F} exactly, with no gross-up or rounding.
+     * Null on teams from before, whose stored amounts were grossed up and rounded.
+     */
+    @Column(name = "service_fee")
+    private Long serviceFee;
+
     /** T10: the owner's mark on this team's remainder, as on a booking. Null = no mark. */
     @Convert(converter = Booking.RemainderMarkConverter.class)
     @Column(name = "remainder_mark", length = 20)

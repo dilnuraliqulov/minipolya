@@ -22,6 +22,7 @@ import uz.minipolya.minipolya_backend.repository.GameRepository;
 import uz.minipolya.minipolya_backend.repository.PricingRuleRepository;
 import uz.minipolya.minipolya_backend.repository.StadiumHoursRepository;
 import uz.minipolya.minipolya_backend.repository.StadiumRepository;
+import uz.minipolya.minipolya_backend.util.BookingPaymentQuote;
 import uz.minipolya.minipolya_backend.util.PriceCalculator;
 import uz.minipolya.minipolya_backend.util.WeeklyHours;
 
@@ -216,21 +217,21 @@ public class AvailabilityService {
             long base = priceCalculator.hourPrice(rules, workingDate, slotStart, stadium.getPricePerHour());
             Optional<Promotion> promo = promotionService.getBestPromotion(stadium.getId(), slotStartUtc,
                     WeeklyHours.dayOfWeekOf(workingDate));
-            // The same owner price per hour a booking is priced from, shown as the player
-            // price, so the slots a player picks add up to exactly what the booking charges.
+            // The owner's price per hour a booking is priced from, shown exactly as set (rule A),
+            // and the booking's payment options from the same CardPricing.bookingQuote that
+            // POST /api/bookings charges by.
             long net = promo.map(p -> BookingPriceCalculator.applyDiscount(base, p.getDiscountPercent())).orElse(base);
-            long playerPrice = cardPricing.playerAmount(net);
-            slot.pricePerHour(playerPrice);
-            // E3: the deposit and remainder a MINIMUM booking of this hour would charge, by the
-            // same CardPricing.deposit that POST /api/bookings uses, from the stadium's effective
-            // minimum (T3: its own or the platform default). Absent only when the deposit would
-            // cover the whole hour: then it is full payment only.
-            long deposit = cardPricing.deposit(cardPricing.effectiveMinimum(stadium.getMinBookingAmount()), playerPrice);
-            if (deposit < playerPrice) {
-                slot.depositAmount(deposit).remainderAmount(playerPrice - deposit);
+            BookingPaymentQuote quote = cardPricing.bookingQuote(net, stadium.getMinBookingAmount());
+            slot.pricePerHour(net)
+                    .serviceFee(quote.serviceFee())
+                    .totalAmount(quote.total());
+            if (quote.minimumOffered()) {
+                slot.depositAmount(quote.minimumAmount()).remainderAmount(quote.minimumRemainder());
+            } else {
+                slot.minimumUnavailableReason(quote.minimumUnavailableReason());
             }
             if (promo.isPresent()) {
-                slot.originalPrice(cardPricing.playerAmount(base))
+                slot.originalPrice(base)
                         .discountPercent(promo.get().getDiscountPercent())
                         .promotionName(promo.get().getName());
             }

@@ -32,6 +32,18 @@ public class GameTeamResponse {
     private UUID leaderId;
     private String leaderName;
 
+    /**
+     * The breakdown of a team under the service-fee model (changeset 057): its half of the
+     * pitch, the platform's fee F, and {@code totalAmount = pitchShare + serviceFee} (what it
+     * pays altogether: {@code price + remainderAmount}). Absent on older teams.
+     */
+    private Long pitchShare;
+    private Long serviceFee;
+    private Long totalAmount;
+
+    /** The fiscal receipt link of the team's latest card payment, when ATMOS returned one. */
+    private String ofdUrl;
+
     /** What this team pays in the app on joining. */
     private Long price;
 
