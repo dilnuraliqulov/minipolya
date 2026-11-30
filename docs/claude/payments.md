@@ -88,7 +88,7 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
   ko'ring" and nothing is kept; any other refusal (removed card, under the minimum) a
   `failed` row with `failure_reason`. Refused after creation: left `processing` for the
   reconcile job. Card binding refusals are **400 with a `code`** (`CardBindingException`):
-  `CARD_NOT_SUPPORTED` "Faqat Uzcard va Humo kartalari qabul qilinadi", `CARD_EXPIRY_INVALID`,
+  `CARD_NOT_SUPPORTED` "Bu turdagi karta qoʻllab-quvvatlanmaydi" (also answered before ATMOS is asked, for any number `CardMask.isSupported` refuses), `CARD_EXPIRY_INVALID`,
   `CARD_EXPIRED`, `SMS_CODE_WRONG`, `SMS_CODE_EXPIRED`, `SMS_RESEND_TOO_EARLY`,
   `SMS_RESEND_UNAVAILABLE`, `BINDING_NOT_FOUND`, `CARD_BINDING_FAILED`; unreachable → 502.
 - **`AtmosPaymentProvider`** is active only under the `atmos` profile — `staging,atmos` on
@@ -176,7 +176,7 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
 
 | To simulate | Do |
 |---|---|
-| A card that works | any 16 digits starting `8600` (Uzcard) or `9860` (Humo), expiry `MM/YY` not passed, e.g. `8600 1234 1234 1234`, `12/29` — no Luhn check |
+| A card that works | any 16 digits starting `8600` or `5614` (Uzcard) or `9860` (Humo) — `CardMask.isSupported`, the one rule, expiry `MM/YY` not passed, e.g. `8600 1234 1234 1234`, `12/29` — no Luhn check |
 | A card we don't take | any other prefix, e.g. `4111…` → 400 `CARD_NOT_SUPPORTED` |
 | A bad / past expiry | `13/29` → `CARD_EXPIRY_INVALID`; last month → `CARD_EXPIRED` |
 | The SMS code | any 6 digits (`app.payments.fake.otp-length`) |

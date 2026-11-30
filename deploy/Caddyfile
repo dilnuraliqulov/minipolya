@@ -43,6 +43,26 @@
 	root * /srv
 
 	# ------------------------------------------------------------------------------------
+	# Access log: one JSON line per request, to the container's log (`docker compose logs
+	# caddy`), with the method, the path and the status — enough to see a 403 or a 502 the
+	# backend never logged. Nothing sensitive: every request and response header is dropped
+	# (the Authorization header carries the JWT, cookies and Telegram data travel there),
+	# the TLS details are dropped, and the query string is cut off the URI.
+	#   docker compose logs caddy | grep '"status":403'
+	# ------------------------------------------------------------------------------------
+	log {
+		output stderr
+		format filter {
+			wrap json
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+			request>uri regexp "\?.*$" ""
+		}
+		level INFO
+	}
+
+	# ------------------------------------------------------------------------------------
 	# Security headers, on every response — the file server's, the proxy's and Caddy's own.
 	# ------------------------------------------------------------------------------------
 	header {

@@ -65,7 +65,7 @@ class PaymentFlowsWithFakeProviderTest extends FakeProviderFlowSupport {
                         .content("{\"cardNumber\":\"4111111111111111\",\"expiry\":\"12/29\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CARD_NOT_SUPPORTED"))
-                .andExpect(jsonPath("$.message").value("Faqat Uzcard va Humo kartalari qabul qilinadi"));
+                .andExpect(jsonPath("$.message").value("Bu turdagi karta qoʻllab-quvvatlanmaydi"));
 
         UUID cardId = addCard(player, "9860123412341234");
         SavedCard saved = savedCards.findById(cardId).orElseThrow();

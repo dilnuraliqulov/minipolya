@@ -90,7 +90,9 @@ class FakePaymentProviderTest {
     @Test
     void onlySixteenDigitUzcardAndHumoNumbersAreAccepted() {
         refusedWith(() -> provider.bindCardInit("4111111111111111", EXPIRY), AtmosCodes.WRONG_CARD_NUMBER);
-        refusedWith(() -> provider.bindCardInit("5614681234567890", EXPIRY), AtmosCodes.WRONG_CARD_NUMBER);
+        refusedWith(() -> provider.bindCardInit("5555555555554444", EXPIRY), AtmosCodes.WRONG_CARD_NUMBER);
+        // 5614 is Uzcard too (the ATMOS sandbox card), like 8600.
+        assertThat(provider.bindCardInit("5614688715378807", "03/29").bindingId()).isNotBlank();
         refusedWith(() -> provider.bindCardInit("860012341234123", EXPIRY), AtmosCodes.WRONG_CARD_NUMBER);
         // No Luhn check: any 16 digits after the prefix will do.
         assertThat(provider.bindCardInit("8600000000000000", EXPIRY).bindingId()).isNotBlank();

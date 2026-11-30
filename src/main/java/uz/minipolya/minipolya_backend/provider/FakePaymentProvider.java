@@ -44,7 +44,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * lives in a {@link FakeProviderStore} — the database in the application — and survives
  * a restart.
  *
- * <p><b>Binding.</b> Any 16-digit Uzcard ({@code 8600…}) or Humo ({@code 9860…}) number
+ * <p><b>Binding.</b> Any 16-digit number {@link CardMask#isSupported} takes (Uzcard 8600… / 5614…, Humo 9860…)
  * with a valid MM/YY that has not passed; anything else is
  * {@link AtmosCodes#WRONG_CARD_NUMBER}, a bad month {@link AtmosCodes#WRONG_EXPIRY}, a past
  * one {@link AtmosCodes#CARD_EXPIRED}. Any SMS code of {@code app.payments.fake.otp-length}
@@ -167,7 +167,7 @@ public class FakePaymentProvider implements PaymentProvider {
     public CardBindingStart bindCardInit(String cardNumber, String expiry) {
         pause();
         String digits = digitsOf(cardNumber);
-        if (digits.length() != 16 || !(digits.startsWith("8600") || digits.startsWith("9860"))) {
+        if (!CardMask.isSupported(digits)) {
             throw refused(AtmosCodes.WRONG_CARD_NUMBER, "Неправильный номер карты");
         }
         YearMonth validTo = parseExpiry(expiry);

@@ -66,6 +66,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 && SecurityContextHolder.getContext().getAuthentication() == null
                 && jwtProvider.isValid(token)) {
             UUID userId = jwtProvider.getUserId(token);
+            request.setAttribute(ForbiddenLogFilter.USER_ID, userId);
 
             Optional<User> user = userRepository.findById(userId);
             if (user.isEmpty()) {

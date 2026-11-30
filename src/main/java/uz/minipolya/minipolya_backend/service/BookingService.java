@@ -29,6 +29,7 @@ import uz.minipolya.minipolya_backend.exception.BookingExpiredException;
 import uz.minipolya.minipolya_backend.exception.BookingPaymentConflictException;
 import uz.minipolya.minipolya_backend.exception.ConflictException;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
+import uz.minipolya.minipolya_backend.exception.OwnStadiumBookingException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.exception.SlotAlreadyBookedException;
 import uz.minipolya.minipolya_backend.repository.BookingRepository;
@@ -694,8 +695,7 @@ public class BookingService {
      */
     private void requireNotOwnStadium(Stadium stadium, UUID userId) {
         if (stadium.getOwner().getId().equals(userId)) {
-            throw new ForbiddenException(
-                    "You cannot book your own stadium; add a manual booking instead");
+            throw new OwnStadiumBookingException();
         }
     }
 

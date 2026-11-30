@@ -55,6 +55,11 @@ public class SavedCardService {
     @Transactional(readOnly = true)
     public CardBindingResponse addCard(UUID userId, AddCardRequest request) {
         requireUser(userId);
+        // Before the provider is asked: a card system we do not take is refused here.
+        if (!CardMask.isSupported(digits(request.getCardNumber()))) {
+            log.info("Card binding refused before the provider: userId={} unsupported card type", userId);
+            throw new CardBindingException(CARD_NOT_SUPPORTED, CARD_NOT_SUPPORTED_MESSAGE);
+        }
         requireNotSavedAlready(userId, request.getCardNumber(), request.getExpiry());
         CardBindingStart binding = binding(() -> {
             try {
@@ -132,7 +137,7 @@ public class SavedCardService {
         log.info("Card deleted: id={} userId={}", cardId, userId);
     }
 
-    /** uzcard (8600…), humo (9860…), or unknown — from the masked number's first digits. */
+    /** uzcard (8600…, 5614…), humo (9860…), or unknown — from the masked number's first digits. */
     static String cardTypeOf(String maskedPan) {
         return CardMask.type(maskedPan);
     }
@@ -168,6 +173,9 @@ public class SavedCardService {
     static final String PROVIDER_UNAVAILABLE =
             "To'lov tizimi vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring";
 
+    static final String CARD_NOT_SUPPORTED = "CARD_NOT_SUPPORTED";
+    static final String CARD_NOT_SUPPORTED_MESSAGE = "Bu turdagi karta qoʻllab-quvvatlanmaydi";
+
     /** What ATMOS answers bind-card/init with for a card that is already bound. */
     static final String BIND_INIT_DUPLICATE = "STPIMS-ERR-001";
 
@@ -194,7 +202,7 @@ public class SavedCardService {
     static CardBindingException bindingError(String providerCode) {
         return switch (providerCode == null ? "" : providerCode) {
             case AtmosCodes.WRONG_CARD_NUMBER, "STPIMS-ERR-050" -> new CardBindingException(
-                    "CARD_NOT_SUPPORTED", "Faqat Uzcard va Humo kartalari qabul qilinadi");
+                    CARD_NOT_SUPPORTED, CARD_NOT_SUPPORTED_MESSAGE);
             case AtmosCodes.WRONG_EXPIRY, AtmosCodes.CARD_NOT_FOUND -> new CardBindingException(
                     "CARD_EXPIRY_INVALID", "Karta raqami yoki amal qilish muddati noto'g'ri");
             case AtmosCodes.CARD_EXPIRED -> new CardBindingException(
