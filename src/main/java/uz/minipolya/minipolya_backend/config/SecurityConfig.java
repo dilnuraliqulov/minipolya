@@ -73,7 +73,9 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(unauthorizedEntryPoint(objectMapper))
                         .accessDeniedHandler(accessDeniedHandler(objectMapper)))
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                // Wraps everything after it, so it sees the 403 whoever wrote it.
+                .addFilterBefore(new ForbiddenLogFilter(), JwtAuthFilter.class);
 
         return http.build();
     }

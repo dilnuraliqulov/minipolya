@@ -24,6 +24,7 @@ import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.BadRequestException;
 import uz.minipolya.minipolya_backend.exception.BookingExpiredException;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
+import uz.minipolya.minipolya_backend.exception.OwnStadiumBookingException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.exception.SlotAlreadyBookedException;
 import uz.minipolya.minipolya_backend.mapper.BookingMapper;
@@ -202,8 +203,10 @@ class BookingServiceTest {
         CreateBookingRequest req = CreateBookingRequest.builder()
                 .stadiumId(STADIUM_ID).startsAt(startAt(18, 2)).durationHours(1).cardId(CARD_ID).paymentOption(PaymentOption.FULL).build();
         assertThatThrownBy(() -> service.createBooking(OWNER_ID, req))
-                .isInstanceOf(ForbiddenException.class)
-                .hasMessageContaining("manual booking");
+                .isInstanceOfSatisfying(OwnStadiumBookingException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("OWN_STADIUM");
+                });
 
         verify(bookingRepository, never()).saveAndFlush(any());
     }
