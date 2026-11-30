@@ -94,12 +94,37 @@ class SavedCardServiceTest {
                 .thenThrow(new PaymentProviderException(AtmosCodes.WRONG_CARD_NUMBER, "Неправильный номер карты"));
 
         assertThatThrownBy(() -> service.addCard(USER_ID,
+                AddCardRequest.builder().cardNumber("8600999999999999").expiry("12/29").build()))
+                .isInstanceOfSatisfying(CardBindingException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(ex.getCode()).isEqualTo("CARD_NOT_SUPPORTED");
+                    assertThat(ex.getMessage()).isEqualTo("Bu turdagi karta qoʻllab-quvvatlanmaydi");
+                });
+    }
+
+    /** A Visa (4…) is refused with CARD_NOT_SUPPORTED before ATMOS is asked anything. */
+    @Test
+    void aCardSystemWeDoNotTakeIsRefusedBeforeTheProvider() {
+        assertThatThrownBy(() -> service.addCard(USER_ID,
                 AddCardRequest.builder().cardNumber("4111111111111111").expiry("12/29").build()))
                 .isInstanceOfSatisfying(CardBindingException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(ex.getCode()).isEqualTo("CARD_NOT_SUPPORTED");
-                    assertThat(ex.getMessage()).isEqualTo("Faqat Uzcard va Humo kartalari qabul qilinadi");
+                    assertThat(ex.getMessage()).isEqualTo("Bu turdagi karta qoʻllab-quvvatlanmaydi");
                 });
+        verify(paymentProvider, never()).bindCardInit(any(), any());
+    }
+
+    /** The ATMOS sandbox's Uzcard 5614 6887 1537 8807 goes to the provider like an 8600 card. */
+    @Test
+    void anUzcardStartingWith5614IsSentToTheProvider() {
+        when(paymentProvider.bindCardInit(any(), any())).thenReturn(new CardBindingStart("bind-5614", "********9999"));
+
+        CardBindingResponse response = service.addCard(USER_ID,
+                AddCardRequest.builder().cardNumber("5614688715378807").expiry("03/29").build());
+
+        assertThat(response.getBindingId()).isEqualTo("bind-5614");
+        verify(paymentProvider).bindCardInit("5614688715378807", "03/29");
     }
 
     /**

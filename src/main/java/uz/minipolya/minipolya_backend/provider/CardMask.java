@@ -1,5 +1,7 @@
 package uz.minipolya.minipolya_backend.provider;
 
+import java.util.Map;
+
 /**
  * The one display form of a card number, whichever provider bound it:
  * {@code 8600 •••• •••• 1234} — the first four and last four digits only.
@@ -27,15 +29,30 @@ public final class CardMask {
         return "+998 ** *** ** " + last;
     }
 
-    /** {@code uzcard} (8600…), {@code humo} (9860…) or {@code unknown}, from the first digits. */
+    public static final String UZCARD = "uzcard";
+    public static final String HUMO = "humo";
+    public static final String UNKNOWN = "unknown";
+
+    /**
+     * THE card rule: the first four digits of every card this platform takes, and its system.
+     * Uzcard is 8600 and 5614 (ATMOS binds both), Humo is 9860. Nothing else checks a prefix.
+     */
+    private static final Map<String, String> PREFIXES = Map.of(
+            "8600", UZCARD,
+            "5614", UZCARD,
+            "9860", HUMO);
+
+    /** {@code uzcard} (8600…, 5614…), {@code humo} (9860…) or {@code unknown}, from the first digits. */
     public static String type(String pan) {
         String digits = pan == null ? "" : pan.replaceAll("\\D", "");
-        if (digits.startsWith("8600")) {
-            return "uzcard";
+        if (digits.length() < 4) {
+            return UNKNOWN;
         }
-        if (digits.startsWith("9860")) {
-            return "humo";
-        }
-        return "unknown";
+        return PREFIXES.getOrDefault(digits.substring(0, 4), UNKNOWN);
+    }
+
+    /** A full card number this platform takes: exactly 16 digits with a known prefix. */
+    public static boolean isSupported(String cardNumber) {
+        return cardNumber != null && cardNumber.matches("\\d{16}") && !UNKNOWN.equals(type(cardNumber));
     }
 }
