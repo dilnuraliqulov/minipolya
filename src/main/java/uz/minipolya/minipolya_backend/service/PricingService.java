@@ -136,10 +136,11 @@ public class PricingService {
         return r;
     }
 
-    /** The owner keeps their own price; the player price is alongside. */
+    /** The owner keeps their own price; the player price and what the owner receives after ATMOS alongside. */
     private PricingRuleResponse ownerPrices(PricingRuleResponse r) {
         if (r != null && r.getPricePerHour() != null) {
             r.setPlayerPrice(cardPricing.playerAmount(r.getPricePerHour()));
+            r.setOwnerReceives(cardPricing.ownerReceives(r.getPricePerHour()));
         }
         return r;
     }

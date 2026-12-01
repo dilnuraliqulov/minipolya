@@ -137,7 +137,7 @@ class TeamGameChallengesTest {
         // What both teams pay altogether, as players see it.
         // The waiting team (a row from before changeset 052) keeps its stored terms; the free
         // side is quoted in full: P/2 + F = 125 000 -> 130 000 so'm.
-        assertThat(card.getTotalPrice()).isEqualTo(TestPrices.card(FEE + ADVANCE) + TestPrices.card(REMAINDER) + 13_000_000L);
+        assertThat(card.getTotalPrice()).isEqualTo(TestPrices.legacy(FEE + ADVANCE) + TestPrices.legacy(REMAINDER) + 12_500_000L);
     }
 
     @Test
@@ -167,10 +167,10 @@ class TeamGameChallengesTest {
     void aChallengeShowsWhatTheJoiningTeamPaysNow() {
         GameChallengeResponse card = challenges(null, null, null).getContent().getFirst();
 
-        // T8: the minimum (M = 50 000 -> 55 000 so'm) now; the rest of the full 130 000 later.
-        assertThat(card.getAmountToPayNow()).isEqualTo(5_500_000L);
+        // The minimum M = 50 000 so'm (F inside) now; the rest of the full 125 000 later.
+        assertThat(card.getAmountToPayNow()).isEqualTo(5_000_000L);
         assertThat(card.getRemainderAmount()).isEqualTo(7_500_000L);
-        assertThat(card.getFullAmount()).isEqualTo(13_000_000L);
+        assertThat(card.getFullAmount()).isEqualTo(12_500_000L);
     }
 
     /** Every argument findChallenges was called with, in order. */

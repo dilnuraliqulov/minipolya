@@ -24,6 +24,7 @@ public interface AdminPaymentMapper {
     @Mapping(source = "refundOfPayment.id", target = "refundOfPaymentId")
     @Mapping(source = "gameTeam.id", target = "gameTeamId")
     @Mapping(source = "gameTeam.side", target = "teamSide")
+    @Mapping(source = "gameTeam.paymentOption", target = "teamPaymentOption")
     @Mapping(target = "stadiumId", ignore = true)
     @Mapping(target = "stadiumName", ignore = true)
     @Mapping(target = "linkedPayments", ignore = true)

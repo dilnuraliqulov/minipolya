@@ -55,30 +55,30 @@ public class PriceCalculator {
     public static final int BPS_SCALE = 10_000;
 
     /**
-     * <b>The</b> conversion from an owner's price to the one price players see and pay — the
-     * only place it is calculated ({@code CardPricing} applies it with the settings in force).
-     * Grossed up by the card fee so that after ATMOS takes {@code cardFeeBps} the recipients
-     * still get {@code net}, then rounded up to the next multiple of {@code roundingStep}.
-     * Integer math only.
+     * The <b>old</b> player price, used only to read rows made before the service-fee model
+     * (changeset 057): a {@code net} booking with no stored card price, a team from before
+     * changeset 052. Grossed up by the card fee and rounded up to {@code roundingStep}.
+     * Nothing new is priced with it: since 057 the owner's price is shown exactly as set and
+     * the platform's fee is a separate amount (see {@code CardPricing}).
      *
-     * <pre>D = playerAmount(net) = roundUp( ceil(net * 10000 / (10000 - bps)), step )</pre>
-     *
-     * For example 15 000 000 tiyin (150 000 so'm) at 150 bps, step 500 000 → 15 500 000
-     * (155 000 so'm); with step 10 000 → 15 230 000 (152 300 so'm).
+     * <pre>legacyPlayerAmount(net) = roundUp( ceil(net * 10000 / (10000 - bps)), step )</pre>
      *
      * @param net          tiyin, not negative
      * @param cardFeeBps   0..9999 (150 = 1.5%)
      * @param roundingStep tiyin, at least 1 (1 = no rounding)
      * @throws ArithmeticException rather than overflow silently (needs net above ~9×10^14 tiyin)
      */
-    public static long playerAmount(long net, int cardFeeBps, long roundingStep) {
+    public static long legacyPlayerAmount(long net, int cardFeeBps, long roundingStep) {
         if (roundingStep < 1) {
             throw new IllegalArgumentException("roundingStep must be at least 1");
         }
         return roundUp(grossUp(net, cardFeeBps), roundingStep);
     }
 
-    /** {@code ceil(net * 10000 / (10000 - bps))}: the least amount that still leaves {@code net} after the fee. */
+    /**
+     * {@code ceil(net * 10000 / (10000 - bps))}: the least amount that still leaves {@code net}
+     * after the fee. Legacy only ({@link #legacyPlayerAmount}).
+     */
     public static long grossUp(long net, int cardFeeBps) {
         if (net < 0) {
             throw new IllegalArgumentException("net must not be negative");
@@ -87,6 +87,11 @@ public class PriceCalculator {
             throw new IllegalArgumentException("cardFeeBps must be 0..9999");
         }
         return Math.ceilDiv(Math.multiplyExact(net, BPS_SCALE), BPS_SCALE - cardFeeBps);
+    }
+
+    /** What ATMOS takes of one card split of {@code gross}: {@code gross - netAfterFee(gross)}. */
+    public static long feeOf(long gross, int cardFeeBps) {
+        return gross - netAfterFee(gross, cardFeeBps);
     }
 
     /**

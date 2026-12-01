@@ -41,13 +41,18 @@ Break none of these. Each is explained in full in the doc named beside it.
 
 ### Money and prices — `docs/claude/pricing.md`, `docs/claude/payments.md`
 
-- **Players see ONE price.** The owner enters their own price; every amount shown to a player
-  is the final amount they pay. **No breakdown field** ("card fee", "commission", "net",
-  fee/advance/remainder splits) may appear in a player-facing response —
-  `PriceFieldVisibilityTest` fails if one does.
-- **One helper converts** owner → player price: `PriceCalculator.playerAmount`, applied with
-  the settings in force by `CardPricing`. Integer math only; nothing else calculates it.
-- **The platform takes nothing from ordinary bookings** — the team-game fee is its only money.
+- **The owner's price is shown exactly as set — no gross-up and no rounding anywhere**
+  (changeset 057). The platform's money is a **separate service fee on top**: S per ordinary
+  booking (`booking_service_fee`), F per team on a team game (`team_game_platform_fee`), paid
+  as its own card split; ATMOS takes its rate from each split. A stadium's minimum includes the
+  fee. `CardPricing` (with `BookingPaymentQuote` / `TeamPaymentQuote`) is the one place this
+  is calculated; `PriceCalculator.legacyPlayerAmount` exists only to read rows from before.
+- **Fees are frozen per row** (`bookings.service_fee`, `game_teams.fee_amount` / `service_fee`,
+  the payment's splits): a settings change never touches an existing booking, game, hold or
+  remainder.
+- **Players see the pitch price, the service fee and the total — never the ATMOS fee.** No
+  card-fee, commission, net, owner/platform-split or advance field may appear in a
+  player-facing response — `PriceFieldVisibilityTest` fails if one does.
 - Money rules live in the single-row `platform_settings` table, **not in config**; only timing
   lives in `app.*` properties.
 - **There is no partial refund anywhere.** `PaymentService.refundInFull` is the only refund
@@ -206,7 +211,8 @@ src/main/java/uz/minipolya/minipolya_backend/
 ├── audit/                   # Audit log: AuditEntry builder, AuditAction codes, labels (see "Audit log")
 └── util/                    # Pure helper functions
     ├── CancellationPolicy.java · PriceCalculator.java · TelegramAuthValidator.java · TimeUtils.java
-    ├── TeamPaymentQuote.java       # A team's minimum / full payment: player amounts, remainder, splits
+    ├── BookingPaymentQuote.java    # An ordinary booking: P + S in full, or M (S inside) and the rest
+    ├── TeamPaymentQuote.java       # A team's minimum / full payment: P/2 + F, or M (F inside), splits
     └── TeamGameSplit.java          # The old fee / advance / remainder arithmetic (no longer used for new teams)
 ```
 
@@ -320,7 +326,7 @@ CLAUDE.md section to its new file.
 | `opening-hours.md` | before touching opening hours, the weekly schedule, or anything asking "which day is this hour?" |
 | `bookings.md` | before touching bookings, holds, paying, remainders, owner marks, cancellation, recurring series |
 | `availability.md` | before touching the availability endpoint, slot statuses or the free-slot count |
-| `pricing.md` | before touching any amount a player sees, the card fee, rounding, the minimum amount, settings |
+| `pricing.md` | before touching any amount a player sees, the service fees, the card fee, the minimum amount, settings |
 | `payments.md` | before touching payments, the ATMOS or fake provider, declines, refunds, holds, cards, reconciliation |
 | `atmos-endpoint-audit.md` | before changing any ATMOS request or reading its answer, and before asking ATMOS a question — it may be open there already |
 | `teams.md` | before touching teams, members or invite links |

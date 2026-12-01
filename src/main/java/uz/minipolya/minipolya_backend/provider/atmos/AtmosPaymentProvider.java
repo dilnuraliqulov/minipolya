@@ -282,7 +282,10 @@ public class AtmosPaymentProvider implements PaymentProvider {
     @Override
     public PendingCharge charge(ChargeRequest request) {
         List<Split> splits = payable(request.splits(), "payment " + request.account());
-        return splits.size() == 1 ? singleCharge(request, splits.getFirst()) : bulkCharge(request, splits);
+        // The staging fallback collapses the splits into one payment to our own store; its
+        // receipt still names each part (rental and service fee), as the real payment would.
+        List<Split> receipt = splits.size() == 1 ? request.splits() : null;
+        return splits.size() == 1 ? singleCharge(request, splits.getFirst(), receipt) : bulkCharge(request, splits);
     }
 
     /**
@@ -326,12 +329,12 @@ public class AtmosPaymentProvider implements PaymentProvider {
      * {@code account} "takes a numeric value" while every example is text ({@code "user_1"}).
      * Ours is the payment id, which is what keeps ATMOS from taking the same payment twice.
      */
-    private PendingCharge singleCharge(ChargeRequest request, Split split) {
+    private PendingCharge singleCharge(ChargeRequest request, Split split, List<Split> receipt) {
         ObjectNode create = recipient(json.createObjectNode(), split)
                 .put("account", request.account())
                 .put("amount", split.amount());
         if (receiptsOn()) {
-            create.set("ofd_items", ofdItems(split));
+            create.set("ofd_items", ofdItems(receipt == null ? List.of(split) : receipt));
         }
         // The shape of the request, so a refusal further down the flow can be compared with
         // deploy/atmos-smoke.sh without guessing: which store pay/create names (the recipient
@@ -574,9 +577,27 @@ public class AtmosPaymentProvider implements PaymentProvider {
      */
     @Override
     public HoldOutcome captureHold(String holdId) {
-        JsonNode answer = call("hold capture", HttpMethod.POST, "/hold/" + holdId, json.createObjectNode());
+        return captureHold(holdId, List.of());
+    }
+
+    /**
+     * {@code POST /hold/{id}} with the receipt's lines: the docs' own capture sample sends
+     * {@code ofd_items} (name, ofd_code, amount) in the body, though the parameter table does not
+     * list it. Sent only when both IKPU codes are configured, one line per split; still never an
+     * {@code amount} (no partial capture in this application). The answer's {@code ofd_url} is
+     * kept.
+     */
+    @Override
+    public HoldOutcome captureHold(String holdId, List<Split> receipt) {
+        ObjectNode body = json.createObjectNode();
+        if (receiptsOn() && receipt != null && !receipt.isEmpty()) {
+            body.set("ofd_items", ofdItems(receipt));
+        }
+        JsonNode answer = call("hold capture", HttpMethod.POST, "/hold/" + holdId, body);
         requireOk(answer, "hold capture");
-        return new HoldOutcome(holdId, ProviderStatus.CAPTURED, null, commissionOf(transactionsOf(answer)), null);
+        String ofdUrl = answer.hasNonNull("ofd_url") ? answer.path("ofd_url").asString() : null;
+        return new HoldOutcome(holdId, ProviderStatus.CAPTURED, null, commissionOf(transactionsOf(answer)), null,
+                ofdUrl);
     }
 
     /**
@@ -972,11 +993,22 @@ public class AtmosPaymentProvider implements PaymentProvider {
 
     /** One fiscal receipt line for a split; only sent when both IKPU codes are configured. */
     private ArrayNode ofdItems(Split split) {
+        return ofdItems(List.of(split));
+    }
+
+    /**
+     * The fiscal receipt lines for these splits, one each: the pitch rental (IKPU
+     * {@code ATMOS_OFD_CODE_RENTAL}) for the owner's part, the service fee
+     * ({@code ATMOS_OFD_CODE_SERVICE}) for the platform's.
+     */
+    private ArrayNode ofdItems(List<Split> splits) {
         ArrayNode items = json.createArrayNode();
-        items.addObject()
-                .put("ofd_code", split.platform() ? config.getOfdCodeService() : config.getOfdCodeRental())
-                .put("name", detailsOf(split))
-                .put("amount", split.amount());
+        for (Split split : splits) {
+            items.addObject()
+                    .put("ofd_code", split.platform() ? config.getOfdCodeService() : config.getOfdCodeRental())
+                    .put("name", detailsOf(split))
+                    .put("amount", split.amount());
+        }
         return items;
     }
 

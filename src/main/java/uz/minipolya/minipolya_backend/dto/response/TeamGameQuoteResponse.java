@@ -1,5 +1,6 @@
 package uz.minipolya.minipolya_backend.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,9 +19,25 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class TeamGameQuoteResponse {
 
     private List<Option> options;
+
+    /** This side's half of the pitch price (P/2; side B gets the odd tiyin). */
+    private Long pitchShare;
+
+    /** The platform's fee per team (F) in force now. */
+    private Long serviceFee;
+
+    /** The full payment: {@code pitchShare + serviceFee}. */
+    private Long totalAmount;
+
+    /**
+     * Why only full is offered: {@code minimum_not_above_fee} / {@code minimum_not_below_full};
+     * absent when the minimum is offered.
+     */
+    private String minimumUnavailableReason;
 
     /** The last moment the team could cancel and still get its money back. */
     private OffsetDateTime cancellationDeadline;

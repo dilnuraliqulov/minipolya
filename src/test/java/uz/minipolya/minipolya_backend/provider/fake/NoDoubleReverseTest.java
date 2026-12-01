@@ -68,6 +68,21 @@ class NoDoubleReverseTest extends FakeProviderFlowSupport {
                 """, Integer.class, payment.getProviderSuccessTxnIds());
     }
 
+    /**
+     * A booking's first payment is two transactions now (the owner's part and the service fee):
+     * a refund reverses each of them, and each exactly once.
+     */
+    private void assertEachTransactionReversedOnce(Payment payment) {
+        String[] ids = payment.getProviderSuccessTxnIds().split(",");
+        assertThat(ids).hasSize(2);
+        assertThat(reversesAsked(payment)).isEqualTo(ids.length);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM (SELECT transaction_id FROM fake_payment_reverses
+                WHERE transaction_id = ANY (string_to_array(?, ',')) GROUP BY transaction_id
+                HAVING count(*) > 1) twice
+                """, Integer.class, payment.getProviderSuccessTxnIds())).isZero();
+    }
+
     private int refundRows(Payment payment) {
         return payments.findByRefundOfPaymentIdOrderByCreatedAtAsc(payment.getId()).size();
     }
@@ -89,7 +104,7 @@ class NoDoubleReverseTest extends FakeProviderFlowSupport {
             assertThat(paymentService.refundInFull(stale, "second")).isNull();
         });
 
-        assertThat(reversesAsked(paid)).isEqualTo(1);
+        assertEachTransactionReversedOnce(paid);
         assertThat(refundRows(paid)).isEqualTo(1);
         assertThat(payments.findById(paid.getId()).orElseThrow().getStatus()).isEqualTo(Payment.Status.REFUNDED);
         assertThat(balance(savedCardOf(player))).isEqualTo(START);
@@ -112,7 +127,7 @@ class NoDoubleReverseTest extends FakeProviderFlowSupport {
         });
         CompletableFuture.allOf(byPlayer, byOwner).get(30, TimeUnit.SECONDS);
 
-        assertThat(reversesAsked(paid)).isEqualTo(1);
+        assertEachTransactionReversedOnce(paid);
         assertThat(refundRows(paid)).isEqualTo(1);
         assertThat(payments.findById(paid.getId()).orElseThrow().getStatus()).isEqualTo(Payment.Status.REFUNDED);
     }
@@ -132,7 +147,7 @@ class NoDoubleReverseTest extends FakeProviderFlowSupport {
         CompletableFuture.allOf(CompletableFuture.runAsync(giveBack), CompletableFuture.runAsync(giveBack))
                 .get(30, TimeUnit.SECONDS);
 
-        assertThat(reversesAsked(paid)).isEqualTo(1);
+        assertEachTransactionReversedOnce(paid);
         assertThat(refundRows(paid)).isEqualTo(1);
     }
 

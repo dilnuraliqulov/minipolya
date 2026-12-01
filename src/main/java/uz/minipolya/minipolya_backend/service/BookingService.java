@@ -8,6 +8,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.minipolya.minipolya_backend.config.AppProperties;
+import uz.minipolya.minipolya_backend.util.BookingPaymentQuote;
 import uz.minipolya.minipolya_backend.util.CardFeeSplit;
 import uz.minipolya.minipolya_backend.audit.AuditAction;
 import uz.minipolya.minipolya_backend.audit.AuditEntityType;
@@ -103,11 +104,12 @@ public class BookingService {
                     "Cannot book more than " + appProperties.getBooking().getMaxWeeksAhead() + " weeks ahead");
         }
 
-        // The owner's price N, and the one price the player sees, D: the slot's player
-        // price, exactly what availability shows for it.
+        // The owner's price P exactly as set (what availability shows for the slot), plus the
+        // platform's service fee S in force now, frozen on the booking: cardPrice = P + S.
         long price = bookingPriceCalculator.hourPrice(stadium, startsAt);
-        long cardPrice = cardPricing.playerAmount(price);
-        CardFeeSplit charge = cardPricing.toOwner(amountDueNow(stadium, cardPrice, request.getPaymentOption()));
+        BookingPaymentQuote quote = cardPricing.bookingQuote(price, stadium.getMinBookingAmount());
+        long cardPrice = quote.total();
+        long dueNow = quote.dueNow(request.getPaymentOption() != PaymentOption.FULL);
 
         // Resolved before the booking row exists, so an unusable card costs nothing.
         SavedCard card = savedCardService.requireOwnedCard(userId, request.getCardId());
@@ -127,6 +129,7 @@ public class BookingService {
                 .durationHours(Booking.HOURS)
                 .price(price)
                 .cardPrice(cardPrice)
+                .serviceFee(quote.serviceFee())
                 .expiresAt(now.plusMinutes(appProperties.getBooking().getHoldExpiryMinutes()))
                 .build();
 
@@ -153,29 +156,16 @@ public class BookingService {
                 // admin looking at the entry needs the figure that was charged.
                 .created("price", saved.getPrice())
                 .created("cardPrice", saved.getCardPrice())
+                .created("serviceFee", saved.getServiceFee())
                 .created("paymentOption", request.getPaymentOption()));
-        log.info("Booking created: id={} stadiumId={} userId={} {}-{} price={} cardPrice={} charging={}",
-                saved.getId(), stadium.getId(), userId, startsAt, endsAt, price, cardPrice, charge.playerAmount());
+        log.info("Booking created: id={} stadiumId={} userId={} {}-{} price={} serviceFee={} cardPrice={} charging={}",
+                saved.getId(), stadium.getId(), userId, startsAt, endsAt, price, quote.serviceFee(), cardPrice, dueNow);
 
         // Confirms the booking when the money arrives; a decline leaves it
-        // pending so the usual hold timeout expires it.
-        paymentService.chargeForBooking(saved, card, charge);
+        // pending so the usual hold timeout expires it. The first payment carries S to the
+        // platform (two splits, so ATMOS bulk); the rest is the owner's.
+        paymentService.chargeForBooking(saved, card, cardPricing.bookingFirstSplit(saved, dueNow));
         return bookingResponseFactory.of(saved);
-    }
-
-    /**
-     * What the card is charged now, in player terms: FULL is the player price D (the sum of
-     * the slots' player prices); MINIMUM is the deposit
-     * {@code d = min(playerAmount(M), D)}, M the stadium's effective minimum (its own or the
-     * platform default) — nothing else. The rest,
-     * {@code D - d}, is the same whether paid later in the app or in cash.
-     */
-    private long amountDueNow(Stadium stadium, long playerPrice, PaymentOption option) {
-        if (option == PaymentOption.FULL) {
-            return playerPrice;
-        }
-        // T1/T3: every stadium has a minimum now — its own, or the platform default.
-        return cardPricing.deposit(cardPricing.effectiveMinimum(stadium.getMinBookingAmount()), playerPrice);
     }
 
     /** A payment of a booking that is on its way or arrived: no other attempt may start. */
@@ -229,7 +219,8 @@ public class BookingService {
                         java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
                 .map(Payment::getAmount)
                 .orElse(booking.getCardPrice());
-        Payment payment = paymentService.chargeForBooking(booking, card, cardPricing.toOwner(amount));
+        // The same split rule as the first attempt: the booking's frozen S to the platform.
+        Payment payment = paymentService.chargeForBooking(booking, card, cardPricing.bookingFirstSplit(booking, amount));
 
         auditService.record(AuditEntry.player(userId, AuditAction.BOOKING_PAYMENT_RETRIED)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))

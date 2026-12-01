@@ -102,7 +102,7 @@ class AdminStadiumBookingTermsTest {
         terms("{\"minBookingAmount\":null,\"cancellationHours\":24}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.minBookingAmount").doesNotExist())
-                .andExpect(jsonPath("$.data.playerMinBookingAmount").value(5_500_000));
+                .andExpect(jsonPath("$.data.playerMinBookingAmount").value(5_000_000));
         assertThat(stadiumRepository.findById(stadium.getId()).orElseThrow().getMinBookingAmount()).isNull();
         // Absent is the same as null: the body states the whole terms.
         stadium = stadiumRepository.findById(stadium.getId()).orElseThrow();
@@ -113,9 +113,9 @@ class AdminStadiumBookingTermsTest {
     @Test
     void aMinimumNotAboveTheTeamFeeIsRefused() throws Exception {
         expect400("{\"minBookingAmount\":2500000,\"cancellationHours\":24}",
-                "minBookingAmount must be more than the team game platform fee (25 000 so'm)");
+                "minBookingAmount must be more than the service fees (25 000 so'm)");
         expect400("{\"minBookingAmount\":100000,\"cancellationHours\":24}",
-                "minBookingAmount must be more than the team game platform fee (25 000 so'm)");
+                "minBookingAmount must be more than the service fees (25 000 so'm)");
         terms("{\"minBookingAmount\":2500001,\"cancellationHours\":24}").andExpect(status().isOk());
     }
 

@@ -5,6 +5,7 @@
 #     cd ~/minipolya/minipolyaBackend/deploy
 #     ./atmos-smoke.sh              # one payment: create, pre-apply, apply, get, reverse
 #     ./atmos-smoke.sh --hold       # the holds: single, cancelled, multiple, partial capture
+#     ./atmos-smoke.sh --bulk       # a 2-split bulk payment (owner + service fee), reversed
 #     ./atmos-smoke.sh --all        # both, on one card binding, everything given back
 #     ./atmos-smoke.sh --bisect     # one payment per difference from what the app sends
 #
@@ -22,7 +23,10 @@
 # two digits). The card and the code are read without echo and handed to the container on
 # standard input, so they never appear in `ps`, in your shell history or in a file. The card
 # token never leaves the container at all: everything that needs it happens in one call
-# inside it. Response bodies are NOT printed — only the result code and its description.
+# inside it. A successful step prints only its result code and description; a step that
+# answers a non-2xx HTTP status also prints the response BODY, redacted first (every card,
+# token, OTP, credential and phone field is replaced by ***, then it is cut at 800
+# characters), so the reason — a gateway fault code under an HTTP 403 — is right there.
 #
 # WHERE IT RUNS: the curl calls run INSIDE the backend container, which is where the ATMOS
 # credentials already are (docker-compose.yml passes them). The host never sees them, and
@@ -66,8 +70,15 @@ cd "$(dirname "$0")"
 # different things: an HTTP 403 never reaches ATMOS at all, so it carries no result code,
 # and a result code of STPIMS-ERR-037 under HTTP 200 is ATMOS answering about our store.
 #
-# --all is --hold plus the ordinary payment, on one card binding — the whole surface the
-# app uses, in one run, with nothing left held or taken at the end.
+# --bulk: the multi-transaction the app now sends for an ordinary booking's first payment
+# (two splits: the owner's part and the platform's service fee) and for a team's join:
+# bulk/pay/create with 2 items on OUR OWN store (ATMOS_SMOKE_BULK_OWNER + ATMOS_SMOKE_BULK_FEE,
+# 45 000 + 5 000 so'm by default) -> bulk/pay/pre-apply -> bulk/pay/apply -> pay/get of each
+# transaction -> pay/reverse of each success_trans_id. With both OFD codes configured each item
+# carries its own ofd_items line, which is exactly the open question of whether bulk accepts it.
+#
+# --all is --hold plus the ordinary payment and the bulk one, on one card binding — the whole
+# surface the app uses, in one run, with nothing left held or taken at the end.
 #
 # --bisect: WHY pay/apply answers STPIMS-ERR-041 in the app but OK here.
 #
@@ -113,6 +124,7 @@ for arg in "$@"; do
   case "$arg" in
     --bisect) mode=bisect ;;
     --hold)   mode=hold ;;
+    --bulk)   mode=bulk ;;
     --all)    mode=all ;;
     -h|--help)
       cat <<'USAGE'
@@ -124,7 +136,9 @@ atmos-smoke.sh — real ATMOS calls from this server.
                                 b) hold -> apply -> cancel (send_cancel_sms=false) -> get
                                 c) multiple hold, 2 items -> apply -> capture each -> reverse
                                 d) hold -> apply -> capture PART of it -> get -> reverse
-  ./atmos-smoke.sh --all      the payment and the holds, on one card binding
+  ./atmos-smoke.sh --bulk     a bulk payment of 2 items (owner + service fee) on our own store:
+                                bulk/pay/create -> pre-apply -> apply -> pay/get -> reverse each
+  ./atmos-smoke.sh --all      the payment, the bulk payment and the holds, on one card binding
   ./atmos-smoke.sh --bisect   one payment per difference from what the app sends
 
 Every step prints METHOD, PATH, the HTTP status, ATMOS's result code and OK/FAILED.
@@ -135,14 +149,16 @@ Settings (all optional):
   ATMOS_SMOKE_RECIPIENT_ID=<id>      --bisect: also try an owner's recipient id
   ATMOS_SMOKE_APP_AMOUNT=5500000     --bisect variant 6: the amount the app charges, in tiyin
   ATMOS_SMOKE_TOKEN_AGE=60           --bisect variant 7: seconds the card token is left to age
+  ATMOS_SMOKE_BULK_OWNER=4500000     --bulk: the owner's item, in tiyin (45 000 so'm)
+  ATMOS_SMOKE_BULK_FEE=500000        --bulk: the service-fee item, in tiyin (5 000 so'm)
   ATMOS_SMOKE_ALLOW_PRODUCTION=yes   allow a run against ATMOS production (real money)
 
 It never prints a card number, an expiry, an SMS code, a card token, an access token, a
-credential, a response body or a full phone number. It runs the calls inside the backend
+credential or a full phone number. A non-2xx answer's body is printed, redacted. It runs the calls inside the backend
 container, where the credentials already are; you need no .env access.
 USAGE
       exit 0 ;;
-    *) printf 'Unknown option: %s (try --hold, --all, --bisect or --help)\n' "$arg" >&2; exit 2 ;;
+    *) printf 'Unknown option: %s (try --hold, --bulk, --all, --bisect or --help)\n' "$arg" >&2; exit 2 ;;
   esac
 done
 
@@ -183,6 +199,11 @@ case "$app_amount" in ''|*[!0-9]*) die "ATMOS_SMOKE_APP_AMOUNT must be a whole n
 token_age=${ATMOS_SMOKE_TOKEN_AGE:-60}
 case "$token_age" in ''|*[!0-9]*) die "ATMOS_SMOKE_TOKEN_AGE must be a whole number of seconds." ;; esac
 
+bulk_owner=${ATMOS_SMOKE_BULK_OWNER:-4500000}
+case "$bulk_owner" in ''|*[!0-9]*) die "ATMOS_SMOKE_BULK_OWNER must be a whole number of tiyin." ;; esac
+bulk_fee=${ATMOS_SMOKE_BULK_FEE:-500000}
+case "$bulk_fee" in ''|*[!0-9]*) die "ATMOS_SMOKE_BULK_FEE must be a whole number of tiyin." ;; esac
+
 # What the backend itself would send, printed so the run can be read against the app's.
 recipient_field=$(docker compose exec -T backend printenv ATMOS_RECIPIENT_FIELD 2>/dev/null | tr -d '\r' || true)
 recipient_field=${recipient_field:-store_id}
@@ -197,6 +218,7 @@ say "  app sends   : ATMOS_RECIPIENT_FIELD=$recipient_field, ATMOS_HOLD_MAX_MINU
 case "$mode" in
   bisect) say "  mode        : --bisect, one payment per difference from the app's request" ;;
   hold)   say "  mode        : --hold, $hold_minutes-minute holds of $amount tiyin" ;;
+  bulk)   say "  mode        : --bulk, 2 items: $bulk_owner + $bulk_fee tiyin, both reversed" ;;
   all)    say "  mode        : --all, the payment and the holds on one card binding" ;;
 esac
 say ""
@@ -232,6 +254,23 @@ code_of() {
 
 description_of() {
   printf '%s' "$1" | sed -n 's/.*"result"[^{]*{[^}]*"description"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1
+}
+
+# A response body made safe to print: every secret-looking field's value becomes ***, then it
+# is put on one line and cut at 800 characters (a gateway error page is HTML by the kilobyte).
+safe_body() {
+  printf '%s' "$1" | tr '\r\n\t' '   ' \
+    | sed -E 's/"(card_token|card_number|card_pan|pan|expiry|card_expiry|otp|token|access_token|refresh_token|card_id|card_holder|password|consumer_key|consumer_secret|phone)"[[:space:]]*:[[:space:]]*("[^"]*"|[0-9]+)/"\1":"***"/g' \
+    | cut -c1-800
+}
+
+# show_body — the body of a non-2xx answer, redacted, under its step line.
+show_body() {
+  if [ -n "$body" ]; then
+    printf '      body: %s\n' "$(safe_body "$body")"
+  else
+    printf '      body: (empty)\n'
+  fi
 }
 
 # A phone number never leaves the container whole, not even the one ATMOS has masked.
@@ -287,6 +326,7 @@ expect() {
   case "$http" in
     2??) ;;
     *) step "$1" "$method" "$path" "$http" "${code:--}" FAILED "${desc:-HTTP $http, no ATMOS answer}"
+       show_body
        return 1 ;;
   esac
   if [ "$code" = "OK" ]; then
@@ -317,6 +357,7 @@ get_token() {
   access=$(field access_token "$body")
   if [ -z "$access" ]; then
     step token POST /token "$http" - FAILED "no access_token in the answer"
+    show_body
     return 1
   fi
   step token POST /token "$http" - OK "valid $(field expires_in "$body") s"
@@ -350,6 +391,8 @@ read -r recipient_id
 read -r hold_minutes
 read -r app_amount
 read -r token_age
+read -r bulk_owner
+read -r bulk_fee
 
 # The payment examples send ids as numbers; quote one that is not. The HOLD examples quote
 # store_id every time, and so does the app (a store id written "0001" must not become 1),
@@ -450,6 +493,65 @@ reverse() {
   return 1
 }
 
+# ---------------------------------------------------------------------------------------
+# A bulk payment of two items, as the app sends an ordinary booking's first payment (the
+# owner's part and the platform's service fee) and a team's join. Both items go to OUR OWN
+# store, so nobody else is paid; every success_trans_id is reversed.
+#
+# bulk_once <account>
+# ---------------------------------------------------------------------------------------
+bulk_once() {
+  account=$1
+  ofd_owner=''
+  ofd_fee=''
+  ofd_note=no
+  if [ -n "${ATMOS_OFD_CODE_RENTAL:-}" ] && [ -n "${ATMOS_OFD_CODE_SERVICE:-}" ]; then
+    ofd_owner=",\"ofd_items\":[{\"ofd_code\":\"$ATMOS_OFD_CODE_RENTAL\",\"name\":\"Pitch rental\",\"amount\":$bulk_owner}]"
+    ofd_fee=",\"ofd_items\":[{\"ofd_code\":\"$ATMOS_OFD_CODE_SERVICE\",\"name\":\"MiniPolya service\",\"amount\":$bulk_fee}]"
+    ofd_note='yes, one line per item'
+  fi
+  printf '      shape: store_id=%s items=2 (%s + %s tiyin) account=%s chars ofd_items=%s\n' \
+    "$store" "$bulk_owner" "$bulk_fee" "${#account}" "$ofd_note"
+
+  owner_item="{\"store_id\":$store,\"account\":\"$account\",\"amount\":$bulk_owner,\"details\":\"Pitch rental\"$ofd_owner}"
+  fee_item="{\"store_id\":$store,\"account\":\"$account\",\"amount\":$bulk_fee,\"details\":\"MiniPolya service\"$ofd_fee}"
+  call POST /merchant/bulk/pay/create "{\"store_id\":$store,\"params\":[$owner_item,$fee_item]}" || true
+  # transaction_id is an array here: [111, 222].
+  txns=$(printf '%s' "$body" | tr -d '\r\n' \
+    | sed -n 's/.*"transaction_id"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' | tr -d ' "')
+  if ! expect bulk/pay/create "transactions [$txns]" || [ -z "$txns" ]; then
+    return 1
+  fi
+
+  call POST /merchant/bulk/pay/pre-apply \
+    "{\"store_id\":$store,\"transaction_id\":[$txns],\"card_token\":\"$card_token\"}" || true
+  expect bulk/pay/pre-apply || return 1
+
+  call POST /merchant/bulk/pay/apply "{\"store_id\":$store,\"transaction_id\":[$txns],\"otp\":\"111111\"}" || true
+  apply_code=$code
+  successes=$(fields success_trans_id "$body" | grep -v '^null$' | tr '\n' ' ')
+  commissions=$(fields commission_value "$body" | tr '\n' ' ')
+  expect bulk/pay/apply "success_trans_ids [${successes% }], commission_value [${commissions% }]" || true
+
+  # Each transaction read back on its own, the way the reconcile job asks.
+  for txn in $(printf '%s' "$txns" | tr ',' ' '); do
+    call POST /merchant/pay/get "{\"store_id\":$store,\"transaction_id\":$txn}" || true
+    one=$(field success_trans_id "$body")
+    case " $successes " in *" $one "*) ;; *) [ -n "$one" ] && [ "$one" != null ] && successes="$successes $one" ;; esac
+    told pay/get OK "transaction $txn: confirmed=$(field confirmed "$body"), amount $(field amount "$body") tiyin"
+  done
+
+  # Every part back, one reverse per success_trans_id: there is no partial reverse.
+  reversed_all=0
+  for one in $successes; do
+    reverse pay/reverse "$one" "transaction $one back in full" || reversed_all=1
+  done
+  [ -n "$successes" ] || step pay/reverse '-' '-' '-' '-' OK "nothing was taken, nothing to give back"
+  [ "$reversed_all" -eq 0 ] || return 1
+  [ "$apply_code" = "OK" ] || return 2
+  return 0
+}
+
 uuid_account() {
   # The shape the app sends: its payment id, a UUID v7. Any 36-character one will do here.
   printf '0190c3a1-0000-7000-8000-%012d' "$(date +%s)"
@@ -546,8 +648,8 @@ hold_multiple() {
   item_ids=$(fields hold_id "$body")
   if ! expect hold/multiple/create "parent_id $parent, items $(printf '%s' "$item_ids" | tr '\n' ' ')"; then
     note_failure hold/multiple/create
-    printf '      ^ THIS is the call that answers HTTP 403. The backend log now carries the body;\n'
-    printf '        `docker compose logs backend | grep "ATMOS refused"` has the gateway fault code.\n'
+    printf '      ^ THIS is the call that answered HTTP 403 so far; the body line above has the\n'
+    printf '        gateway fault code (900908 = the Hold API is not on our subscription yet).\n'
     return 1
   fi
 
@@ -662,10 +764,18 @@ case "$mode" in
   hold)
     hold_suite
     ;;
+  bulk)
+    blank
+    printf '  a bulk payment: the owner part and the service fee, 2 items on our own store\n'
+    bulk_once "$(uuid_account)" || note_failure bulk
+    ;;
   all)
     blank
     printf '  the ordinary payment\n'
     pay_once "  " "$store" '' "smoke-$(date +%s)" no || note_failure payment
+    blank
+    printf '  the bulk payment (owner part + service fee)\n'
+    bulk_once "$(uuid_account)" || note_failure bulk
     hold_suite
     ;;
   *)
@@ -720,9 +830,9 @@ say ""
 # Half two: everything that touches the card token, in one call inside the container.
 # ---------------------------------------------------------------------------------------
 
-if printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+if printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
      "$binding" "$otp" "$amount" "$mode" "${ATMOS_SMOKE_RECIPIENT_ID:-}" "$hold_minutes" \
-     "$app_amount" "$token_age" \
+     "$app_amount" "$token_age" "$bulk_owner" "$bulk_fee" \
    | docker compose exec -T backend sh -c "$COMMON
 $PAY"; then
   unset otp
@@ -730,6 +840,7 @@ $PAY"; then
   case "$mode" in
     bisect) say "ALL VARIANTS OK. Every payment was taken and given back in full." ;;
     hold)   say "ALL HOLD STEPS OK. Nothing is still held and nothing is still taken." ;;
+    bulk)   say "ALL BULK STEPS OK. Both items were taken and each given back in full." ;;
     all)    say "ALL STEPS OK. The payment and every hold were given back or released." ;;
     *)      say "ALL STEPS OK. The payment was taken and given back in full." ;;
   esac
@@ -740,12 +851,12 @@ else
     bisect)
       say "A variant FAILED. The line above names the difference that breaks pay/apply;"
       say "the backend log line \"ATMOS single payment:\" says which shape this server sends." ;;
-    hold|all)
+    hold|bulk|all)
       say "A step FAILED. The line above has its method, path, HTTP status and ATMOS code."
       say "For an HTTP 403 or 401 there is no ATMOS code: the gateway refused the call before"
-      say "ATMOS saw it, and the reason is in the body, which the backend now logs:"
-      say "    docker compose logs backend | grep 'ATMOS refused'"
-      say "Check the ATMOS cabinet for anything still held before running this again." ;;
+      say "ATMOS saw it, and the reason is in the 'body:' line printed under that step"
+      say "(e.g. fault code 900908, 'API Subscription validation failed')."
+      say "Check the ATMOS cabinet for anything still held or taken before running this again." ;;
     *)
       say "FAILED. The step above says which one and what ATMOS answered."
       say "Nothing is retried automatically; if pay/apply or pay/reverse is the one that failed,"

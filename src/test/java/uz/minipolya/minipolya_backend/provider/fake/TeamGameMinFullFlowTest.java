@@ -25,15 +25,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Team vs team, minimum / full payment per team (T4-T10), end to end through the fake
- * provider. The stadium: P = 200 000 so'm, M = 50 000, fee 25 000, card fee 1.5 %, step
- * 5 000 — the spec's example: minimum 55 000 (75 000 later), full 130 000.
+ * Team vs team, minimum / full payment per team, end to end through the fake provider, under
+ * the service-fee model. The stadium: P = 200 000 so'm, M = 50 000, fee F = 25 000 — the brief's
+ * example: minimum 50 000 (25 000 platform + 25 000 owner, 75 000 later), full 125 000
+ * (25 000 + 100 000). No gross-up, no rounding.
  */
 @DatabaseTest
 class TeamGameMinFullFlowTest extends FakeProviderFlowSupport {
 
-    private static final long MINIMUM = 5_500_000L;
-    private static final long FULL = 13_000_000L;
+    private static final long MINIMUM = 5_000_000L;
+    private static final long FULL = 12_500_000L;
     private static final long REST = 7_500_000L;
 
     @Autowired
@@ -114,6 +115,10 @@ class TeamGameMinFullFlowTest extends FakeProviderFlowSupport {
                 .andExpect(jsonPath("$.data.options[1].option").value("full"))
                 .andExpect(jsonPath("$.data.options[1].amount").value(FULL))
                 .andExpect(jsonPath("$.data.options[1].remainderAmount").value(0))
+                .andExpect(jsonPath("$.data.pitchShare").value(10_000_000))
+                .andExpect(jsonPath("$.data.serviceFee").value(2_500_000))
+                .andExpect(jsonPath("$.data.totalAmount").value(FULL))
+                .andExpect(jsonPath("$.data.minimumUnavailableReason").doesNotExist())
                 .andExpect(jsonPath("$.data.cancellationDeadline").isString());
     }
 
@@ -137,7 +142,8 @@ class TeamGameMinFullFlowTest extends FakeProviderFlowSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.options.length()").value(1))
                 .andExpect(jsonPath("$.data.options[0].option").value("full"))
-                .andExpect(jsonPath("$.data.options[0].amount").value(FULL));
+                .andExpect(jsonPath("$.data.options[0].amount").value(FULL))
+                .andExpect(jsonPath("$.data.minimumUnavailableReason").value("minimum_not_below_full"));
     }
 
     @Test
@@ -164,13 +170,17 @@ class TeamGameMinFullFlowTest extends FakeProviderFlowSupport {
     // ---- paying (T4, T6) ----
 
     @Test
-    void minimumHoldsAndChargesFiftyFiveThousandAndThePlatformNetsItsFee() throws Exception {
+    void minimumHoldsAndChargesFiftyThousandTheFeeExactlyThePlatformsPart() throws Exception {
         Game2 g = confirmed(12, null, "MINIMUM");
 
         List<Payment> paid = payments.findByGameId(g.gameId());
         assertThat(paid).hasSize(2).allSatisfy(p -> {
             assertThat(p.getAmount()).isEqualTo(MINIMUM);
-            assertThat(PriceCalculator.netAfterFee(p.getPlatformAmount(), 150)).isEqualTo(2_500_000L);
+            assertThat(p.getPlatformAmount()).isEqualTo(2_500_000L);
+            assertThat(p.getOwnerAmount()).isEqualTo(2_500_000L);
+            // Each part bears its own card fee: 1.5 % of 25 000 twice.
+            assertThat(p.getCardFeeExpected()).isEqualTo(2 * 37_500L);
+            assertThat(PriceCalculator.netAfterFee(p.getPlatformAmount(), 150)).isEqualTo(2_462_500L);
         });
         assertThat(balance(g.cardA())).isEqualTo(START - MINIMUM);
         assertThat(balance(g.cardB())).isEqualTo(START - MINIMUM);
@@ -181,7 +191,10 @@ class TeamGameMinFullFlowTest extends FakeProviderFlowSupport {
         assertThat(num(a.get("paidAmount"))).isEqualTo(MINIMUM);
         assertThat(num(a.get("remainderAmount"))).isEqualTo(REST);
         assertThat(num(a.get("remainingAmount"))).isEqualTo(REST);
-        assertThat(a).doesNotContainKeys("platformFee", "ownerPart", "ownerAdvance", "remainderMark");
+        assertThat(num(a.get("pitchShare"))).isEqualTo(10_000_000L);
+        assertThat(num(a.get("serviceFee"))).isEqualTo(2_500_000L);
+        assertThat(num(a.get("totalAmount"))).isEqualTo(FULL);
+        assertThat(a).doesNotContainKeys("platformFee", "ownerPart", "ownerAdvance", "remainderMark", "atmosFee");
     }
 
     @Test

@@ -293,7 +293,7 @@ class PaymentReconcileServiceTest {
 
         service.reconcile(payment.getId());
 
-        verify(provider).captureHold("hold-1");
+        verify(provider).captureHold(eq("hold-1"), any());
         assertThat(payment.getStatus()).isEqualTo(Payment.Status.CAPTURED);
     }
 

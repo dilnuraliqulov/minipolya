@@ -102,6 +102,15 @@ public class Booking {
     @Column(name = "card_price")
     private Long cardPrice;
 
+    /**
+     * The platform's service fee S in force when the booking was made, frozen (changeset 057):
+     * {@code cardPrice = price + serviceFee}, and S is the platform's split of the first
+     * payment. Null on bookings from before the service-fee model, and on manual and game
+     * bookings, which carry no booking fee.
+     */
+    @Column(name = "service_fee")
+    private Long serviceFee;
+
     /** How {@link #paidAmount} and the remainder are counted; see {@link PricingModel}. */
     @Builder.Default
     @Convert(converter = PricingModelConverter.class)

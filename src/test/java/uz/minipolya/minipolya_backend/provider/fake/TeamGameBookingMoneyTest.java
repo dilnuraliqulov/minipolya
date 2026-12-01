@@ -30,8 +30,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DatabaseTest
 class TeamGameBookingMoneyTest extends FakeProviderFlowSupport {
 
-    private static final long MINIMUM = 5_500_000L;
-    private static final long FULL = 13_000_000L;
+    private static final long MINIMUM = 5_000_000L;
+    private static final long FULL = 12_500_000L;
     private static final long REST = 7_500_000L;
 
     @Autowired

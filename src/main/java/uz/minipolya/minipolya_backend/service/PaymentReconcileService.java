@@ -253,9 +253,13 @@ public class PaymentReconcileService {
         }
         if (where.status() == ProviderStatus.HELD) {
             try {
-                HoldOutcome captured = paymentProvider.captureHold(payment.getProviderTxnId());
+                HoldOutcome captured = paymentProvider.captureHold(payment.getProviderTxnId(),
+                        PaymentService.receiptLines(payment));
                 payment.setStatus(Payment.Status.CAPTURED);
                 payment.setProviderCommission(captured.commission());
+                if (captured.ofdUrl() != null) {
+                    payment.setOfdUrl(captured.ofdUrl());
+                }
                 return;
             } catch (HoldCancelledException | HoldExpiredException ex) {
                 // Held a moment ago, so the capture we lost did not happen; this one was refused

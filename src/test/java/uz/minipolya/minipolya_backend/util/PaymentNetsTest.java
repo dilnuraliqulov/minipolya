@@ -17,13 +17,13 @@ class PaymentNetsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"5500000, 2917499, 82501", "13000000, 10304999, 195001"})
-    void thePlatformKeepsExactlyTheTeamFee(long amount, long ownerNet, long atmosFee) {
+    @CsvSource({"5000000, 2462500, 75000", "12500000, 9850000, 187500"})
+    void thePlatformsPartIsExactlyTheFeeAndEachPartBearsItsOwnCardFee(long amount, long ownerNet, long atmosFee) {
         CardFeeSplit split = CardFeeSplit.withPlatformFee(amount, FEE, BPS);
-        assertThat(split.platformAmount()).isEqualTo(2_538_072L);
+        assertThat(split.platformAmount()).isEqualTo(FEE);
 
         PaymentNets nets = teamPayment(amount);
-        assertThat(nets.platformNet()).isEqualTo(FEE);
+        assertThat(nets.platformNet()).isEqualTo(2_462_500L);   // 25 000 − 375
         assertThat(nets.ownerNet()).isEqualTo(ownerNet);
         assertThat(nets.atmosFee()).isEqualTo(atmosFee);
         assertThat(nets.ownerNet() + nets.platformNet() + nets.atmosFee()).isEqualTo(amount);

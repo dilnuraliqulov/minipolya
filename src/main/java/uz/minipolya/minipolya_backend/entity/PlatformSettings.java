@@ -20,8 +20,13 @@ import java.time.ZoneOffset;
 /**
  * Platform-wide money settings, edited by admins. Exactly one row exists —
  * {@code singleton} is UNIQUE and CHECKed true, so the database rejects a
- * second one. All fees are tiyin. The platform takes nothing from ordinary
- * bookings; its only money is the team-game fee and the casual-game service fee.
+ * second one. All fees are tiyin. The platform's money is the service fee on an
+ * ordinary booking, the team-game fee per team and the casual-game service fee — each a
+ * separate amount on top of the owner's price, never a gross-up and never rounded.
+ *
+ * <p>{@code payment_rounding_step} is still a column (changeset 049) but no longer read:
+ * player prices are not rounded any more. It is left in place, unused, rather than dropped,
+ * so a rollback of the application needs no rollback of the schema.
  */
 @Entity
 @Table(name = "platform_settings")
@@ -44,11 +49,11 @@ public class PlatformSettings {
     /** The highest card fee an admin may set: 1000 bps = 10%. */
     public static final int MAX_CARD_FEE_BPS = 1000;
 
-    /** Default rounding step for player card prices: 500 000 tiyin = 5 000 so'm (changeset 049). */
-    public static final long DEFAULT_PAYMENT_ROUNDING_STEP = 500_000L;
+    /** Default service fee on an ordinary booking (S, changeset 057): 500 000 tiyin = 5 000 so'm. */
+    public static final long DEFAULT_BOOKING_SERVICE_FEE = 500_000L;
 
-    /** The largest rounding step an admin may set: 1 000 000 tiyin = 10 000 so'm. */
-    public static final long MAX_PAYMENT_ROUNDING_STEP = 1_000_000L;
+    /** The largest booking or team-game fee an admin may set: 10 000 000 tiyin = 100 000 so'm. */
+    public static final long MAX_SERVICE_FEE = 10_000_000L;
 
     /**
      * Default minimum booking amount (T1, changeset 051): 5 000 000 tiyin = 50 000 so'm, used by
@@ -73,15 +78,15 @@ public class PlatformSettings {
     @Column(name = "casual_game_service_fee", nullable = false)
     private long casualGameServiceFee = DEFAULT_CASUAL_GAME_SERVICE_FEE;
 
-    /** The card fee in basis points; player card prices are grossed up by it. */
+    /** What ATMOS takes of each card split, in basis points. Prices are NOT grossed up by it. */
     @Builder.Default
     @Column(name = "card_fee_bps", nullable = false)
     private int cardFeeBps = DEFAULT_CARD_FEE_BPS;
 
-    /** Player card prices are rounded up to a multiple of this, in tiyin. */
+    /** The platform's service fee on an ordinary booking (S), tiyin; the player pays P + S. */
     @Builder.Default
-    @Column(name = "payment_rounding_step", nullable = false)
-    private long paymentRoundingStep = DEFAULT_PAYMENT_ROUNDING_STEP;
+    @Column(name = "booking_service_fee", nullable = false)
+    private long bookingServiceFee = DEFAULT_BOOKING_SERVICE_FEE;
 
     /** The minimum booking amount of a stadium that has none of its own, tiyin (owner's terms). */
     @Builder.Default

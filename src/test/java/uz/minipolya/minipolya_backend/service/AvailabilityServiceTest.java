@@ -446,37 +446,47 @@ class AvailabilityServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
-    // ---- E3: each free slot quotes the deposit and remainder the booking would charge ----
+    // ---- Each free slot quotes the price as set, the service fee, and the two options ----
 
     @Test
-    void aFreeSlotQuotesTheDepositAndRemainderWhenTheStadiumHasAMinimum() {
-        stadium.setPricePerHour(15_000_000L);       // 150 000 so'm -> 155 000 for the player
-        stadium.setMinBookingAmount(5_000_000L);    // 50 000 so'm -> 55 000 deposit
+    void aFreeSlotShowsThePriceAsSetTheServiceFeeAndTheMinimum() {
+        stadium.setPricePerHour(15_000_000L);       // 150 000 so'm, shown as 150 000
+        stadium.setMinBookingAmount(5_000_000L);    // 50 000 so'm, the service fee inside it
         stubStadium();
 
         TimeSlot slot = slotAt(service.getAvailability(STADIUM_ID, date), LocalTime.of(18, 0));
 
-        assertThat(slot.getPricePerHour()).isEqualTo(15_500_000L);
-        assertThat(slot.getDepositAmount()).isEqualTo(5_500_000L);
-        assertThat(slot.getRemainderAmount()).isEqualTo(10_000_000L);
+        assertThat(slot.getPricePerHour()).isEqualTo(15_000_000L);
+        assertThat(slot.getServiceFee()).isEqualTo(500_000L);
+        assertThat(slot.getTotalAmount()).isEqualTo(15_500_000L);
+        assertThat(slot.getDepositAmount()).isEqualTo(5_000_000L);
+        assertThat(slot.getRemainderAmount()).isEqualTo(10_500_000L);
+        assertThat(slot.getMinimumUnavailableReason()).isNull();
         assertThat(slot.getDepositAmount()).isEqualTo(
-                CardPricing.withDefaults().deposit(5_000_000L, slot.getPricePerHour()));
+                CardPricing.withDefaults().bookingQuote(slot.getPricePerHour(), 5_000_000L).dueNow(true));
     }
 
     @Test
-    void withoutItsOwnMinimumTheDefaultIsQuotedButNoneWhenTheDepositCoversTheSlot() {
+    void withoutItsOwnMinimumTheDefaultIsQuotedAndOnlyFullWhenTheMinimumIsNotBetweenFeeAndTotal() {
         stadium.setPricePerHour(15_000_000L);
         stubStadium();
-        // T3: no minimum of its own → the platform default (50 000 so'm → 55 000).
+        // No minimum of its own → the platform default, 50 000 so'm.
         TimeSlot byDefault = slotAt(service.getAvailability(STADIUM_ID, date), LocalTime.of(18, 0));
-        assertThat(byDefault.getDepositAmount()).isEqualTo(5_500_000L);
-        assertThat(byDefault.getRemainderAmount()).isEqualTo(byDefault.getPricePerHour() - 5_500_000L);
+        assertThat(byDefault.getDepositAmount()).isEqualTo(5_000_000L);
+        assertThat(byDefault.getRemainderAmount()).isEqualTo(byDefault.getTotalAmount() - 5_000_000L);
 
-        // A minimum equal to the price: the deposit is the whole price, nothing to choose.
-        stadium.setMinBookingAmount(15_000_000L);
+        // A minimum at the total (P + S): it would be the whole price — full only, and why.
+        stadium.setMinBookingAmount(15_500_000L);
         TimeSlot covered = slotAt(service.getAvailability(STADIUM_ID, date), LocalTime.of(18, 0));
         assertThat(covered.getDepositAmount()).isNull();
         assertThat(covered.getRemainderAmount()).isNull();
+        assertThat(covered.getMinimumUnavailableReason()).isEqualTo("minimum_not_below_full");
+
+        // A minimum at or below the service fee would leave the owner nothing now.
+        stadium.setMinBookingAmount(500_000L);
+        TimeSlot belowFee = slotAt(service.getAvailability(STADIUM_ID, date), LocalTime.of(18, 0));
+        assertThat(belowFee.getDepositAmount()).isNull();
+        assertThat(belowFee.getMinimumUnavailableReason()).isEqualTo("minimum_not_above_fee");
     }
 
     @Test

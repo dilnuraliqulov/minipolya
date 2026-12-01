@@ -9,19 +9,26 @@ import uz.minipolya.minipolya_backend.audit.AuditEntityType;
 import uz.minipolya.minipolya_backend.audit.AuditEntry;
 import uz.minipolya.minipolya_backend.dto.request.UpdatePlatformSettingsRequest;
 import uz.minipolya.minipolya_backend.dto.response.PlatformSettingsResponse;
+import uz.minipolya.minipolya_backend.dto.response.SettingsPreviewResponse;
 import uz.minipolya.minipolya_backend.entity.PlatformSettings;
+import uz.minipolya.minipolya_backend.entity.Stadium;
 import uz.minipolya.minipolya_backend.exception.BadRequestException;
 import uz.minipolya.minipolya_backend.mapper.PlatformSettingsMapper;
 import uz.minipolya.minipolya_backend.repository.PlatformSettingsRepository;
+import uz.minipolya.minipolya_backend.repository.StadiumRepository;
 import uz.minipolya.minipolya_backend.util.Soum;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Reads and updates the single {@code platform_settings} row. Every money rule
- * that is not per-stadium lives here: the per-team fee on a team game, the
- * per-player service fee on a casual game and the card fee and rounding step
- * that turn an owner's price into the player price.
+ * that is not per-stadium lives here: the service fee S on an ordinary booking, the
+ * per-team fee F on a team game, the per-player service fee on a casual game, the
+ * card fee ATMOS takes of each split, and the default minimum. Admins only
+ * ({@code /api/admin/**}); a change applies to new bookings and games only: every
+ * existing one keeps the fee frozen on it.
  *
  * <p>An update validates every supplied field before writing any of them, so a
  * rejected value leaves the row untouched, and records one audit entry naming
@@ -35,6 +42,7 @@ public class PlatformSettingsService {
     private final PlatformSettingsRepository repository;
     private final PlatformSettingsMapper mapper;
     private final AuditService auditService;
+    private final StadiumRepository stadiumRepository;
 
     @Transactional(readOnly = true)
     public PlatformSettingsResponse get() {
@@ -57,8 +65,13 @@ public class PlatformSettingsService {
         validate(request);
 
         PlatformSettings settings = current();
-        validateMinimumAboveFee(request, settings);
         AuditEntry audit = AuditEntry.admin(adminUserId, AuditAction.SETTINGS_CHANGED);
+
+        Long bookingFee = request.getBookingServiceFee();
+        if (bookingFee != null && bookingFee != settings.getBookingServiceFee()) {
+            audit.change("bookingServiceFee", settings.getBookingServiceFee(), bookingFee);
+            settings.setBookingServiceFee(bookingFee);
+        }
 
         Long teamFee = request.getTeamGamePlatformFee();
         if (teamFee != null && teamFee != settings.getTeamGamePlatformFee()) {
@@ -78,12 +91,6 @@ public class PlatformSettingsService {
             settings.setCardFeeBps(cardFeeBps);
         }
 
-        Long roundingStep = request.getPaymentRoundingStep();
-        if (roundingStep != null && roundingStep != settings.getPaymentRoundingStep()) {
-            audit.change("paymentRoundingStep", settings.getPaymentRoundingStep(), roundingStep);
-            settings.setPaymentRoundingStep(roundingStep);
-        }
-
         Long defaultMinimum = request.getDefaultMinBookingAmount();
         if (defaultMinimum != null && defaultMinimum != settings.getDefaultMinBookingAmount()) {
             audit.change("defaultMinBookingAmount", settings.getDefaultMinBookingAmount(), defaultMinimum);
@@ -100,43 +107,111 @@ public class PlatformSettingsService {
         return mapper.toResponse(saved);
     }
 
+    /** The example pitch price of a preview: 200 000 so'm. */
+    static final long EXAMPLE_PITCH_PRICE = 20_000_000L;
+
+    /**
+     * What a change would do, with the values the row would have afterwards; nothing is
+     * written. Lists the stadiums whose minimum (own or default) is above a fee now but would
+     * not be above the new one: their minimum option is hidden until it is raised.
+     */
+    @Transactional(readOnly = true)
+    public SettingsPreviewResponse preview(UpdatePlatformSettingsRequest request) {
+        validate(request);
+        PlatformSettings now = current();
+        long oldBooking = now.getBookingServiceFee();
+        long oldTeam = now.getTeamGamePlatformFee();
+        long oldDefault = now.getDefaultMinBookingAmount();
+        long booking = request.getBookingServiceFee() != null ? request.getBookingServiceFee() : oldBooking;
+        long team = request.getTeamGamePlatformFee() != null ? request.getTeamGamePlatformFee() : oldTeam;
+        long defaultMinimum = request.getDefaultMinBookingAmount() != null
+                ? request.getDefaultMinBookingAmount() : oldDefault;
+
+        List<SettingsPreviewResponse.AffectedStadium> affected = new ArrayList<>();
+        // Only a stadium whose own minimum is at most the higher new fee can be newly hidden.
+        long ceiling = Math.max(booking, team);
+        for (Stadium stadium : stadiumRepository.findByMinBookingAmountLessThanEqual(ceiling)) {
+            if (stadium.getMinBookingAmount() > 0) {
+                affected(stadium, stadium.getMinBookingAmount(), stadium.getMinBookingAmount(), false,
+                        oldBooking, booking, oldTeam, team, affected);
+            }
+        }
+        boolean defaultBookingHidden = defaultMinimum <= booking;
+        boolean defaultTeamHidden = defaultMinimum <= team;
+        if (defaultBookingHidden || defaultTeamHidden) {
+            for (Stadium stadium : stadiumRepository.findByMinBookingAmountIsNull()) {
+                affected(stadium, oldDefault, defaultMinimum, true, oldBooking, booking, oldTeam, team, affected);
+            }
+        }
+        long share = EXAMPLE_PITCH_PRICE / 2;
+        return SettingsPreviewResponse.builder()
+                .bookingServiceFee(booking)
+                .teamGamePlatformFee(team)
+                .defaultMinBookingAmount(defaultMinimum)
+                .examplePitchPrice(EXAMPLE_PITCH_PRICE)
+                .exampleBookingTotal(EXAMPLE_PITCH_PRICE + booking)
+                .exampleTeamShare(share)
+                .exampleTeamTotal(share + team)
+                .defaultMinimumHiddenForBookings(defaultBookingHidden)
+                .defaultMinimumHiddenForTeams(defaultTeamHidden)
+                .affectedStadiums(affected)
+                .build();
+    }
+
+    /** Adds the stadium when a minimum offered before (above the old fee) would be hidden now. */
+    private static void affected(Stadium stadium, long minimumBefore, long minimumAfter, boolean usesDefault,
+                                 long oldBooking, long booking, long oldTeam, long team,
+                                 List<SettingsPreviewResponse.AffectedStadium> out) {
+        boolean bookingHidden = minimumBefore > oldBooking && minimumAfter <= booking;
+        boolean teamHidden = minimumBefore > oldTeam && minimumAfter <= team;
+        if (!bookingHidden && !teamHidden) {
+            return;
+        }
+        out.add(SettingsPreviewResponse.AffectedStadium.builder()
+                .id(stadium.getId())
+                .name(stadium.getName())
+                .status(stadium.getStatus())
+                .minBookingAmount(minimumAfter)
+                .usesDefault(usesDefault)
+                .bookingMinimumHidden(bookingHidden)
+                .teamMinimumHidden(teamHidden)
+                .build());
+    }
+
     // ---- Helpers ----
+
+    private static final long TIYIN_PER_SOM = 100L;
 
     /** All-or-nothing: every supplied value is checked before the first write. */
     private void validate(UpdatePlatformSettingsRequest request) {
-        requireNotNegative("teamGamePlatformFee", request.getTeamGamePlatformFee());
+        requireFee("bookingServiceFee", request.getBookingServiceFee());
+        requireFee("teamGamePlatformFee", request.getTeamGamePlatformFee());
         requireNotNegative("casualGameServiceFee", request.getCasualGameServiceFee());
-        requireNotNegative("defaultMinBookingAmount", request.getDefaultMinBookingAmount());
+        Long minimum = request.getDefaultMinBookingAmount();
+        if (minimum != null && minimum <= 0) {
+            throw new BadRequestException("defaultMinBookingAmount must be more than 0");
+        }
+        if (minimum != null && minimum % TIYIN_PER_SOM != 0) {
+            throw new BadRequestException("defaultMinBookingAmount must be a whole number of so'm");
+        }
         Integer bps = request.getCardFeeBps();
         if (bps != null && (bps < 0 || bps > PlatformSettings.MAX_CARD_FEE_BPS)) {
             throw new BadRequestException("cardFeeBps must be between 0 and " + PlatformSettings.MAX_CARD_FEE_BPS);
         }
-        Long step = request.getPaymentRoundingStep();
-        if (step != null && (step < 1 || step > PlatformSettings.MAX_PAYMENT_ROUNDING_STEP)) {
-            throw new BadRequestException("paymentRoundingStep must be between 1 and "
-                    + PlatformSettings.MAX_PAYMENT_ROUNDING_STEP);
-        }
     }
 
-    /**
-     * T2: the default minimum booking amount must stay above the team-game fee — a team's
-     * minimum payment is the fee plus the owner's part, so a minimum at or below the fee
-     * would leave the owner nothing. Checked on the values the row would have afterwards.
-     */
-    private void validateMinimumAboveFee(UpdatePlatformSettingsRequest request, PlatformSettings current) {
-        long fee = request.getTeamGamePlatformFee() != null
-                ? request.getTeamGamePlatformFee() : current.getTeamGamePlatformFee();
-        long minimum = request.getDefaultMinBookingAmount() != null
-                ? request.getDefaultMinBookingAmount() : current.getDefaultMinBookingAmount();
-        if (minimum > fee) {
+    /** A booking or team fee: whole so'm, 0 to 100 000 so'm. */
+    private static void requireFee(String field, Long value) {
+        if (value == null) {
             return;
         }
-        if (request.getDefaultMinBookingAmount() != null) {
-            throw new BadRequestException("defaultMinBookingAmount must be more than the team game platform fee ("
-                    + Soum.of(fee) + ")");
+        if (value < 0 || value > PlatformSettings.MAX_SERVICE_FEE) {
+            throw new BadRequestException(field + " must be between 0 and "
+                    + Soum.of(PlatformSettings.MAX_SERVICE_FEE));
         }
-        throw new BadRequestException("teamGamePlatformFee must be less than the default minimum booking amount ("
-                + Soum.of(minimum) + ")");
+        if (value % TIYIN_PER_SOM != 0) {
+            throw new BadRequestException(field + " must be a whole number of so'm");
+        }
     }
 
     private void requireNotNegative(String field, Long value) {
