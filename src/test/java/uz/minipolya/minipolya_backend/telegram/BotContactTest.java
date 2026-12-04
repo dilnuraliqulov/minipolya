@@ -61,7 +61,9 @@ class BotContactTest {
         assertThat(created.getName()).isEqualTo("Aziz");
         assertThat(created.getLanguage()).isEqualTo("uz");
         assertThat(created.getPhone()).isNull();
-        assertThat(bot.last().asksForContact()).isTrue();
+        // /start no longer asks for the phone: the banner alone, the Mini App asks later.
+        assertThat(bot.sent()).hasSize(1);
+        assertThat(bot.last().asksForContact()).isFalse();
     }
 
     @Test

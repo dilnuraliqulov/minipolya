@@ -46,27 +46,39 @@ class BotStartTest {
     }
 
     @Test
-    void withoutAPhoneTheBannerOpensTheMiniAppAndASecondMessageAsksForIt() {
+    void withoutAPhoneTheBannerIsTheOnlyMessageAndDoesNotAskForIt() {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         verify(authService).findOrCreateFromTelegram(argThat(data -> data.telegramId() == TG
                 && "Ali".equals(data.firstName())));
-        assertThat(bot.sent()).hasSize(2);
+        assertThat(bot.sent()).hasSize(1);
         BotFixture.Call banner = bot.sent().getFirst();
         assertThat(banner.method()).isEqualTo("sendPhoto");
         assertThat(banner.text()).isEqualTo(UZ_BANNER);
         assertThat(banner.params()).containsEntry("parse_mode", "HTML");
         assertThat(banner.webAppUrl()).isEqualTo(BotFixture.MINIAPP);
+        assertThat(banner.asksForContact()).isFalse();
+    }
 
-        BotFixture.Call call = bot.last();
-        assertThat(call.method()).isEqualTo("sendMessage");
-        assertThat(call.text()).isEqualTo(
-                "Bronlarni tasdiqlash va maydon egasi siz bilan bogʻlanishi uchun telefon raqamingizni yuboring 👇");
-        assertThat(call.markup()).containsEntry("resize_keyboard", true)
-                .containsEntry("one_time_keyboard", true)
-                .containsEntry("input_field_placeholder", "Pastdagi tugmani bosing")
-                .containsEntry("keyboard", List.of(List.of(
-                        java.util.Map.of("text", "📱 Telefon raqamni yuborish", "request_contact", true))));
+    @Test
+    void theBannerHasOpenThenAddStadiumAndHelpButtons() {
+        bot.properties.getBot().setSupportUsername("@minipolya_admin");
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+
+        assertThat(bot.last().markup()).isEqualTo(java.util.Map.of("inline_keyboard", List.of(
+                List.of(java.util.Map.of("text", "⚽ MiniPolya'ni ochish",
+                        "web_app", java.util.Map.of("url", BotFixture.MINIAPP))),
+                List.of(java.util.Map.of("text", "🏟 Stadion qo'shish",
+                                "web_app", java.util.Map.of("url", BotFixture.MINIAPP + "?startapp=add_stadium")),
+                        java.util.Map.of("text", "📞 Yordam", "url", "https://t.me/minipolya_admin")))));
+    }
+
+    @Test
+    void withoutASupportUsernameThereIsNoHelpButton() {
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+
+        assertThat(bot.last().markup().toString()).contains("🏟 Stadion qo'shish").doesNotContain("📞 Yordam");
     }
 
     @Test
@@ -77,13 +89,13 @@ class BotStartTest {
     }
 
     @Test
-    void withoutAMiniAppUrlTheTextsGoOutWithNoButton() {
+    void withoutAMiniAppUrlTheBannerGoesOutWithNoButton() {
         bot.properties.getBot().setMiniappUrl("");
 
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
-        assertThat(bot.sent().getFirst().markup()).isNull();
-        assertThat(bot.last().asksForContact()).isTrue();
+        assertThat(bot.sent()).hasSize(1);
+        assertThat(bot.last().markup()).isNull();
     }
 
     @Test
@@ -160,7 +172,7 @@ class BotStartTest {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         assertThat(bot.sent().getFirst().text()).startsWith("<b>Здравствуйте, Ali!</b>");
-        assertThat(bot.last().markup().toString()).contains("📱 Отправить номер телефона");
+        assertThat(bot.last().markup().toString()).contains("⚽ Открыть MiniPolya", "🏟 Добавить стадион");
     }
 
     @Test
@@ -185,7 +197,8 @@ class BotStartTest {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         assertThat(bot.last().method()).isEqualTo("sendMessage");
-        assertThat(bot.last().asksForContact()).isTrue();
+        assertThat(bot.last().text()).isEqualTo(UZ_BANNER);
+        assertThat(bot.last().webAppUrl()).isEqualTo(BotFixture.MINIAPP);
     }
 
     @Test
