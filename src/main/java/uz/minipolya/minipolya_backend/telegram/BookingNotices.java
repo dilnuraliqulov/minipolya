@@ -3,6 +3,8 @@ package uz.minipolya.minipolya_backend.telegram;
 import org.springframework.stereotype.Component;
 import uz.minipolya.minipolya_backend.config.AppProperties;
 import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.entity.Game;
+import uz.minipolya.minipolya_backend.entity.GameTeam;
 import uz.minipolya.minipolya_backend.entity.Stadium;
 import uz.minipolya.minipolya_backend.entity.StadiumPhoto;
 import uz.minipolya.minipolya_backend.service.BookingResponseFactory;
@@ -25,9 +27,9 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * The bot's messages about a booking, in the user's language (texts in {@code bot_*.properties},
+ * The bot's messages about a booking or a team game, in the user's language (texts in {@code bot_*.properties},
  * keys {@code notice.*}): what was booked, when, the money, and buttons that open the right page
- * of the Mini App ({@code startapp=booking_<id>} …) or the map.
+ * of the Mini App ({@code startapp=booking_<id>}, {@code game_<id>} …) or the map.
  *
  * <p>Every figure is read from the booking now, in the caller's transaction, and the result is
  * a function of the language only — {@code NotificationService} picks the user's language and
@@ -89,7 +91,7 @@ public class BookingNotices {
                         "when", dateTime(lang, deadline)));
             }
             return new Notice(texts.get(lang, "notice.confirmed.name"), body.toString().trim(),
-                    buttons(row(openButton(lang, "notice.button.booking", "booking_" + f.bookingId),
+                    buttons(row(openButton(lang, "notice.button.booking", "booking_" + f.id),
                             mapButton(lang, f))), photo);
         };
     }
@@ -103,7 +105,7 @@ public class BookingNotices {
         long remaining = booker ? BookingResponseFactory.remainingAmount(booking, cardPricing) : 0L;
         String page = booking.getGameId() != null && !booker
                 ? "game_" + booking.getGameId()
-                : "booking_" + f.bookingId;
+                : "booking_" + f.id;
         return lang -> {
             StringBuilder body = new StringBuilder();
             body.append(texts.get(lang, "notice.reminder.title", "time", f.startTime)).append("\n\n");
@@ -199,6 +201,108 @@ public class BookingNotices {
         };
     }
 
+    // ---- Team games ----
+
+    /** Why a team game ended without being played; each says so in its own words. */
+    public enum Ended {
+        NOT_FILLED("not_filled", true),
+        OPPONENT_LATE("opponent_late", true),
+        HOLD_FAILED("hold_failed", false),
+        CAPTURE_FAILED("capture_failed", true),
+        SLOT_TAKEN("slot_taken", true),
+        PITCH_UNAVAILABLE("pitch_unavailable", true);
+
+        private final String key;
+        /** The team's money comes back (a hold that never went through took none). */
+        private final boolean refunded;
+
+        Ended(String key, boolean refunded) {
+            this.key = key;
+            this.refunded = refunded;
+        }
+    }
+
+    /**
+     * "Oʻyin tasdiqlandi!" to one team's captain: both teams, the pitch's photo, when, and what
+     * that team still owes (the amount the game page shows: {@code teamRemainderPrice} while
+     * it owes the rest).
+     */
+    public Function<String, Notice> teamConfirmed(Game game, GameTeam mine, String opponentName) {
+        Facts f = facts(game);
+        String home = TelegramHtml.escape(mine.getTeam() == null ? "" : mine.getTeam().getName());
+        String away = TelegramHtml.escape(opponentName == null ? "" : opponentName);
+        long remaining = mine.owesRemainder() ? cardPricing.teamRemainderPrice(mine) : 0L;
+        Path photo = firstPhoto(game.getStadium());
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.team.confirmed.title")).append('\n')
+                    .append(texts.get(lang, "notice.team.versus", "home", home, "away", away)).append("\n\n");
+            appendPlace(body, lang, f);
+            if (remaining > 0) {
+                body.append('\n').append(texts.get(lang, "notice.remaining", "amount", money(lang, remaining)));
+            }
+            return new Notice(texts.get(lang, "notice.team.confirmed.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.game", "game_" + f.id), mapButton(lang, f))),
+                    photo);
+        };
+    }
+
+    /** The other team walked out in time: the game is open again and looks for a new one. */
+    public Function<String, Notice> teamOpponentLeft(Game game) {
+        Facts f = facts(game);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.team.opponent_left.title")).append('\n')
+                    .append(texts.get(lang, "notice.team.opponent_left.text")).append("\n\n");
+            appendPlace(body, lang, f);
+            return new Notice(texts.get(lang, "notice.team.opponent_left.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.game", "game_" + f.id))), null);
+        };
+    }
+
+    /** The captain took their own team out; {@code refunded} says whether its money comes back. */
+    public Function<String, Notice> teamYouLeft(Game game, boolean refunded) {
+        Facts f = facts(game);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.team.you_left.title")).append("\n\n");
+            appendPlace(body, lang, f);
+            body.append('\n').append(texts.get(lang, refunded ? "notice.team.refund" : "notice.no_refund"));
+            return new Notice(texts.get(lang, "notice.team.you_left.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.other_time", "stadium_" + f.stadiumId))), null);
+        };
+    }
+
+    /** The game is over before it was played, for {@code why}; the team's money comes back. */
+    public Function<String, Notice> teamEnded(Game game, Ended why) {
+        Facts f = facts(game);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.team.ended.title")).append('\n')
+                    .append(texts.get(lang, "notice.team.ended." + why.key)).append("\n\n");
+            appendPlace(body, lang, f);
+            if (why.refunded) {
+                body.append('\n').append(texts.get(lang, "notice.team.refund"));
+            }
+            String button = why == Ended.PITCH_UNAVAILABLE ? "notice.button.other_pitch" : "notice.button.other_time";
+            String page = why == Ended.PITCH_UNAVAILABLE ? null : "stadium_" + f.stadiumId;
+            return new Notice(texts.get(lang, "notice.team.ended.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, button, page))), null);
+        };
+    }
+
+    /** To the owner: a team left a confirmed game, so the booking it held is cancelled. */
+    public Function<String, Notice> teamSlotFreed(Game game) {
+        Facts f = facts(game);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.team.slot_freed.title")).append('\n')
+                    .append(texts.get(lang, "notice.team.slot_freed.text")).append("\n\n");
+            appendPlace(body, lang, f);
+            return new Notice(texts.get(lang, "notice.team.slot_freed.name"), body.toString().trim(), null, null);
+        };
+    }
+
     // ---- The parts ----
 
     /** What every message repeats: the stadium (and district), then the day and the hours. */
@@ -213,20 +317,25 @@ public class BookingNotices {
                 .append('\n');
     }
 
-    private record Facts(UUID bookingId, UUID stadiumId, String stadiumHtml, String districtHtml,
+    private record Facts(UUID id, UUID stadiumId, String stadiumHtml, String districtHtml,
                          ZonedDateTime startsAt, String startTime, String endTime,
                          Double latitude, Double longitude) {
     }
 
     private static Facts facts(Booking booking) {
-        Stadium stadium = booking.getStadium();
-        ZonedDateTime start = booking.getStartsAt().atZoneSameInstant(TASHKENT);
-        ZonedDateTime end = booking.getEndsAt() != null
-                ? booking.getEndsAt().atZoneSameInstant(TASHKENT)
-                : start.plusHours(1);
+        return facts(booking.getId(), booking.getStadium(), booking.getStartsAt(), booking.getEndsAt());
+    }
+
+    private static Facts facts(Game game) {
+        return facts(game.getId(), game.getStadium(), game.getStartsAt(), game.getEndsAt());
+    }
+
+    private static Facts facts(UUID id, Stadium stadium, OffsetDateTime startsAt, OffsetDateTime endsAt) {
+        ZonedDateTime start = startsAt.atZoneSameInstant(TASHKENT);
+        ZonedDateTime end = endsAt != null ? endsAt.atZoneSameInstant(TASHKENT) : start.plusHours(1);
         String district = stadium.getDistrict() == null || stadium.getDistrict().isBlank()
                 ? null : TelegramHtml.escape(stadium.getDistrict());
-        return new Facts(booking.getId(), stadium.getId(), TelegramHtml.escape(stadium.getName()), district,
+        return new Facts(id, stadium.getId(), TelegramHtml.escape(stadium.getName()), district,
                 start, start.format(TIME), end.format(TIME),
                 stadium.getLatitude() == null ? null : stadium.getLatitude().doubleValue(),
                 stadium.getLongitude() == null ? null : stadium.getLongitude().doubleValue());

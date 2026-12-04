@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import uz.minipolya.minipolya_backend.telegram.BookingNotices;
 import uz.minipolya.minipolya_backend.entity.Game;
 import uz.minipolya.minipolya_backend.entity.GameTeam;
 import uz.minipolya.minipolya_backend.entity.Payment;
@@ -203,7 +204,7 @@ public class PaymentReconcileService {
                 && "open".equals(team.getGame().getStatus())) {
             paymentRepository.save(payment);
             teamGameService.endWaitingGame(team.getGame(), "cancelled_not_filled",
-                    "The creating team's payment did not go through");
+                    "The creating team's payment did not go through", BookingNotices.Ended.HOLD_FAILED);
         }
     }
 

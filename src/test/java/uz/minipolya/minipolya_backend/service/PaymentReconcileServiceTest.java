@@ -215,7 +215,8 @@ class PaymentReconcileServiceTest {
         service.reconcile(payment.getId());
 
         assertThat(payment.getStatus()).isEqualTo(Payment.Status.FAILED);
-        verify(teamGameService).endWaitingGame(eq(team.getGame()), eq("cancelled_not_filled"), anyString());
+        verify(teamGameService).endWaitingGame(eq(team.getGame()), eq("cancelled_not_filled"), anyString(),
+                eq(uz.minipolya.minipolya_backend.telegram.BookingNotices.Ended.HOLD_FAILED));
     }
 
     @Test

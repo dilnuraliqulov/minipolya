@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import uz.minipolya.minipolya_backend.dto.response.NotificationResponse;
 import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.entity.GameTeam;
+import uz.minipolya.minipolya_backend.entity.Game;
 import uz.minipolya.minipolya_backend.entity.Notification;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
@@ -120,6 +122,33 @@ public class NotificationService {
         deliver(userId, created ? Notification.Type.BOOKING_REMINDER : Notification.Type.BOOKING_CANCELLED,
                 Notification.ReferenceType.BOOKING, seriesId,
                 bookingNotices.series(stadiumName, date, created, stadiumId));
+    }
+
+    // ---- Team games: to a team's captain (or the pitch's owner), in their language ----
+
+    public void teamGameConfirmed(UUID leaderId, Game game, GameTeam team, String opponentName) {
+        gameNotice(leaderId, Notification.Type.GAME_CONFIRMED, game,
+                bookingNotices.teamConfirmed(game, team, opponentName));
+    }
+
+    public void teamGameOpponentLeft(UUID leaderId, Game game) {
+        gameNotice(leaderId, Notification.Type.GAME_OPPONENT_LEFT, game, bookingNotices.teamOpponentLeft(game));
+    }
+
+    public void teamGameYouLeft(UUID leaderId, Game game, boolean refunded) {
+        gameNotice(leaderId, Notification.Type.GAME_CANCELLED, game, bookingNotices.teamYouLeft(game, refunded));
+    }
+
+    public void teamGameEnded(UUID leaderId, Game game, BookingNotices.Ended why) {
+        gameNotice(leaderId, Notification.Type.GAME_CANCELLED, game, bookingNotices.teamEnded(game, why));
+    }
+
+    public void teamGameSlotFreed(UUID ownerId, Game game) {
+        gameNotice(ownerId, Notification.Type.BOOKING_CANCELLED, game, bookingNotices.teamSlotFreed(game));
+    }
+
+    private void gameNotice(UUID userId, Notification.Type type, Game game, Function<String, Notice> content) {
+        deliver(userId, type, Notification.ReferenceType.GAME, game.getId(), content);
     }
 
     private void notifyBooker(Booking booking, Notification.Type type, Function<String, Notice> content) {

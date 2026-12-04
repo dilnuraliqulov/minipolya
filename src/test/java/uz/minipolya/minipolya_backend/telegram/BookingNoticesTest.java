@@ -4,10 +4,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import uz.minipolya.minipolya_backend.config.AppProperties;
 import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.entity.Game;
+import uz.minipolya.minipolya_backend.entity.GameTeam;
+import uz.minipolya.minipolya_backend.entity.Team;
 import uz.minipolya.minipolya_backend.entity.Stadium;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.service.CardPricing;
 import uz.minipolya.minipolya_backend.service.StadiumPhotoStorage;
+import uz.minipolya.minipolya_backend.telegram.BookingNotices.Ended;
 import uz.minipolya.minipolya_backend.telegram.BookingNotices.Notice;
 import uz.minipolya.minipolya_backend.util.CancellationPolicy;
 
@@ -123,5 +127,55 @@ class BookingNoticesTest {
         noMap.getStadium().setLatitude(null);
 
         assertThat(plain.confirmed(noMap).apply("uz").replyMarkup()).isNull();
+    }
+
+    // ---- Team games ----
+
+    private static final UUID GAME_ID = UUID.fromString("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d");
+
+    private static Game game() {
+        return Game.builder().id(GAME_ID).stadium(booking(20).getStadium())
+                .startsAt(booking(20).getStartsAt()).endsAt(booking(20).getEndsAt()).build();
+    }
+
+    private static GameTeam team(String name, long remainder) {
+        return GameTeam.builder().team(Team.builder().name(name).build())
+                .remainderPrice(remainder).build();
+    }
+
+    @Test
+    void aConfirmedTeamGameNamesBothTeamsAndWhatThisTeamOwes() {
+        Notice notice = notices.teamConfirmed(game(), team("Fighter", 5_000_000L), "Yunusobod <United>")
+                .apply("uz");
+        assertThat(notice.title()).isEqualTo("Oʻyin tasdiqlandi");
+        assertThat(notice.html())
+                .startsWith("⚔️ <b>Oʻyin tasdiqlandi!</b>")
+                .contains("<b>Fighter</b> vs <b>Yunusobod &lt;United&gt;</b>")
+                .contains("📅 Payshanba, 5-dekabr · 20:00–21:00")
+                .contains("💵 Qolgan: <b>50 000 soʻm</b>");
+        assertThat(notice.replyMarkup().toString()).contains("startapp=game_" + GAME_ID);
+
+        assertThat(notices.teamConfirmed(game(), team("Fighter", 0L), "X").apply("uz").html())
+                .doesNotContain("Qolgan");
+        assertThat(notices.teamConfirmed(game(), team("Fighter", 0L), "X").apply("ru").html())
+                .startsWith("⚔️ <b>Игра подтверждена!</b>");
+    }
+
+    @Test
+    void anEndedTeamGameSaysWhyAndWhetherTheMoneyComesBack() {
+        assertThat(notices.teamEnded(game(), Ended.NOT_FILLED).apply("uz").html())
+                .contains("Belgilangan vaqtgacha raqib jamoa topilmadi.")
+                .contains("toʻliq qaytariladi");
+        // A hold that never went through took nothing: no refund to promise.
+        assertThat(notices.teamEnded(game(), Ended.HOLD_FAILED).apply("uz").html())
+                .doesNotContain("qaytariladi");
+    }
+
+    @Test
+    void aCaptainWhoLeftHearsWhetherTheirMoneyComesBack() {
+        assertThat(notices.teamYouLeft(game(), true).apply("en").html())
+                .startsWith("❌ <b>You left the game</b>").contains("comes back in full");
+        assertThat(notices.teamYouLeft(game(), false).apply("uz").html())
+                .contains("toʻlov qaytarilmaydi");
     }
 }
