@@ -25,18 +25,13 @@ class BotStartTest {
     private static final long TG = 5001L;
 
     /** The Uzbek /start banner caption: the same for a new user and a returning one. */
-    static final String UZ_BANNER = "<b>Assalomu alaykum! 👋</b>\n\n"
-            + "<b>MiniPolya'ga xush kelibsiz! ⚽️</b>\n\n"
-            + "Endi Toshkentda mini-futbol maydonini izlab vaqt yo'qotishingiz shart emas.\n\n"
-            + "🏟 Maydonlar haqida batafsil ma'lumot oling\n"
-            + "📍 Lokatsiya va narxlarni ko'ring\n"
-            + "📅 Bo'sh vaqtlarni tekshiring va band qiling\n"
-            + "💳 Uzcard va Humo orqali onlayn to'lov qiling\n"
-            + "🆚 Futbol uchun raqib jamoa toping\n\n"
-            + "Barchasi bir joyda, bir necha bosishda!\n\n"
-            + "<b>Savollaringiz bormi?</b>\n"
+    static final String UZ_BANNER = "Assalomu alaykum! 👋\n\n"
+            + "Futbol uchun kerakli hamma narsa MiniPolya da! ⚽️\n\n"
+            + "Maydonlarni toping, bo'sh vaqtlarni tanlang va onlayn band qiling 🏟\n\n"
+            + "O'yin uchun sherik yoki raqib jamoa topish ham mumkin! 🤝\n\n"
+            + "Savollaringiz bo'lsa:\n"
             + "📩 @minipolya_admin\n\n"
-            + "👇 <b>Boshlash uchun quyidagi tugmani bosing!</b>";
+            + "Quyidagi tugmani bosing 🔽";
 
     private final BotFixture bot = new BotFixture();
     private final AuthService authService = mock(AuthService.class);
