@@ -30,6 +30,9 @@ public class UpdateUserRequest {
     /** Trimmed, 1-60 characters. */
     private String lastName;
 
-    /** {@code +998XXXXXXXXX}; must not belong to another account. */
+    /**
+     * Accepted only when it equals the phone already saved (no change); any other value is 400
+     * PHONE_NOT_EDITABLE — the phone comes only from the user's own Telegram contact.
+     */
     private String phone;
 }

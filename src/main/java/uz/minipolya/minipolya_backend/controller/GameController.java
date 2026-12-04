@@ -24,6 +24,7 @@ import uz.minipolya.minipolya_backend.dto.response.GameResponse;
 import uz.minipolya.minipolya_backend.dto.response.PageResponse;
 import uz.minipolya.minipolya_backend.dto.response.PaymentInitResponse;
 import uz.minipolya.minipolya_backend.exception.BadRequestException;
+import uz.minipolya.minipolya_backend.service.PhoneGate;
 import uz.minipolya.minipolya_backend.service.GameService;
 import uz.minipolya.minipolya_backend.util.Pagination;
 
@@ -36,10 +37,12 @@ import java.util.function.Function;
 public class GameController {
 
     private final GameService gameService;
+    private final PhoneGate phoneGate;
 
     @PostMapping("/api/games")
     public ApiResponse<GameDetailResponse> create(@AuthenticationPrincipal UUID userId,
                                                   @Valid @RequestBody CreateGameRequest request) {
+        phoneGate.require(userId);
         return ApiResponse.ok(gameService.createGame(request, userId), "Game created");
     }
 
@@ -92,6 +95,7 @@ public class GameController {
     public ApiResponse<GameParticipantResponse> join(@AuthenticationPrincipal UUID userId,
                                                      @PathVariable UUID id,
                                                      @Valid @RequestBody(required = false) JoinGameRequest request) {
+        phoneGate.require(userId);
         String side = request == null ? null : request.getSide();
         UUID teamId = request == null ? null : request.getTeamId();
         UUID cardId = request == null ? null : request.getCardId();

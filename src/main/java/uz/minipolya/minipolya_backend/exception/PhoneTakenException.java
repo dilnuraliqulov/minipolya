@@ -2,10 +2,13 @@ package uz.minipolya.minipolya_backend.exception;
 
 import org.springframework.http.HttpStatus;
 
-/** 409: the phone a user tried to save belongs to another account (users.phone is unique). */
+/**
+ * 409 {@code PHONE_IN_USE}: the phone a user shared belongs to another account (users.phone
+ * is unique). Accounts are never merged and the other account's phone is never overwritten.
+ */
 public class PhoneTakenException extends CodedApiException {
 
     public PhoneTakenException() {
-        super(HttpStatus.CONFLICT, "PHONE_TAKEN", "Phone is already used by another account", null);
+        super(HttpStatus.CONFLICT, "PHONE_IN_USE", "Phone is already used by another account", null);
     }
 }

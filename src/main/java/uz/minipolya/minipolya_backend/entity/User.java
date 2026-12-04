@@ -39,6 +39,14 @@ public class User {
     @Column(length = 20, unique = true)
     private String phone;
 
+    /**
+     * When Telegram last confirmed {@link #phone} as the user's own (a contact they shared with
+     * the bot, or the Mini App's requestContact). Null = no verified phone: booking, team games
+     * and owner registration answer 409 PHONE_REQUIRED.
+     */
+    @Column(name = "phone_verified_at")
+    private OffsetDateTime phoneVerifiedAt;
+
     @Column(nullable = false, length = 120)
     private String name;
 
@@ -106,6 +114,11 @@ public class User {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /** A phone Telegram confirmed as the user's own. */
+    public boolean hasVerifiedPhone() {
+        return phone != null && phoneVerifiedAt != null;
+    }
 
     @PrePersist
     void onCreate() {

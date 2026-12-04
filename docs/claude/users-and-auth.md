@@ -6,8 +6,9 @@
 
 ## Users & Roles
 
-- Everyone registers with phone number
-- Telegram ID linked when they open the Mini App
+- A user is created by the first Mini App sign-in or the first bot message, whichever comes
+  first (`AuthService.findOrCreateFromTelegram`), **without a phone**
+- The phone comes only from the user's own Telegram contact (see "The phone" below)
 - Roles are boolean flags on the users table:
   - Everyone can book (player is the default, no flag needed)
   - `is_owner = true` → approved stadium owner, sees owner dashboard
@@ -19,12 +20,39 @@
   says; `PATCH /api/users/me` `language` is the only way to change it.
 - **Profile** (`PATCH /api/users/me`, all optional, non-null applied): `name`,
   `language`, `firstName` / `lastName` (trimmed, 1–60 — "firstName must be between 1
-  and 60 characters") and `phone` (`^\+998\d{9}$` — "phone must be in the format
-  +998XXXXXXXXX"). `firstName` / `lastName` are **only ever set by the user**, never from
+  and 60 characters"). `firstName` / `lastName` are **only ever set by the user**, never from
   Telegram (absent from `UserResponse` until then); setting either rewrites `name` as
-  "first last". Phones are unique: another account's phone is **409 `PHONE_TAKEN`**
-  "Phone is already used by another account". Audited `PROFILE_UPDATED` (PLAYER); the
-  phone number itself is never logged, only `phoneChanged`.
+  "first last". Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
+  phone already saved is accepted (no change), any other value is **400
+  `PHONE_NOT_EDITABLE`** — a typed number cannot be verified.
+
+## The phone
+
+- **Only the user's own Telegram contact sets it**, marked verified with
+  `users.phone_verified_at` (changeset 058; phones saved before it count as verified, so
+  nothing changed for those users). `UserService.saveVerifiedPhone` is the one write: a new
+  contact replaces the old phone ("Raqamni yangilash"); a phone another account has is
+  **409 `PHONE_IN_USE`** — never overwritten, accounts never merged. Audited
+  `PHONE_SHARED_VIA_BOT` or `PHONE_SHARED_IN_MINIAPP` with `phoneChanged` (and
+  `phoneReplaced`), never the number.
+- Two ways in, both normalised to `+998XXXXXXXXX` (`util/UzbekPhone`), both refusing someone
+  else's contact and non-Uzbek numbers:
+  - **the bot** receives the contact as a message — from its `request_contact` keyboard
+    (`/start share_phone`) or from the Mini App's `requestContact`, which posts the contact
+    into the bot chat even for a user who never pressed /start (see `telegram-bot.md`);
+  - **`POST /api/users/me/phone` `{ contact }`**: the string Telegram hands the Mini App after
+    `requestContact` (`contact=<json>&auth_date=…&hash=…`), verified with the bot token exactly
+    like initData (`TelegramAuthValidator.verifiedFields`), at most 10 minutes old, whose
+    `contact.user_id` must be the signed-in user's Telegram id. 400 `CONTACT_INVALID` /
+    `CONTACT_NOT_OWN` / `PHONE_NOT_UZBEK` (never 401), 409 `PHONE_IN_USE`. Whichever of the
+    two arrives second changes nothing.
+- **`PhoneGate.require`** — first line of `POST /api/bookings`, `/api/booking-series`,
+  `/api/games`, `/api/games/{id}/join`, `/api/owner-applications` and `/api/owner/stadiums`:
+  **409 `PHONE_REQUIRED`** without a verified phone, before any row or provider call.
+  Browsing, stadium pages, availability and `/api/cards` never need it.
+- `GET /api/users/me` (and the sign-in's `user`) carry `phoneVerified` (always present) and
+  `maskedPhone` (`+998 90 *** ** 58`, absent without a phone).
+- Logs show only `PhoneMask` (`+998 90 *** ** 58`), never a full number.
 
 ## Auth
 

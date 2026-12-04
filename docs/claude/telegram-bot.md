@@ -50,25 +50,31 @@ Telegram, language uz). Every message is in the user's saved `user.language`.
 
 - **Blocked** user: only "Hisobingiz bloklangan." plus the support contact, for any message
   or button.
-- **`/start`**, no phone yet: two messages. The banner photo with the greeting and an inline
-  `web_app` button "⚽ MiniPolya'ni ochish" (with the deep link, if any); then the request for
-  the phone with a one-button reply keyboard, "📱 Telefon raqamni yuborish" (`request_contact`,
-  resized, one-time, placeholder). With a phone: only the banner, with "Xush kelibsiz" and the
-  open button. The first name is HTML-escaped.
+- **The bot never insists on the phone.** The Mini App asks for it at the moment an action
+  needs it (see `users-and-auth.md`, "The phone").
+- **`/start`**: one message, phone or not — the banner photo with a short welcome (what
+  MiniPolya does) and the inline `web_app` button "⚽ Ilovani ochish" (with the deep link, if
+  any). The first name is HTML-escaped.
+- **`/start share_phone`** (`t.me/{bot}?start=share_phone`, the Mini App's fallback): "Bron
+  qilish uchun telefon raqamingiz kerak…" with a one-button reply keyboard, "📱 Raqamni
+  ulashish" (`request_contact`, resized, one-time, placeholder) — also for a user who already
+  has a phone (that is how it is updated).
 - **Deep links**: `/start <payload>` (e.g. `game_<id>` from an invite,
-  `t.me/{bot}?start=game_{id}`) — if it is a valid start parameter (`[A-Za-z0-9_-]{1,64}`),
-  the open button goes to `MINIAPP_URL?startapp=<payload>`. A `web_app` button gives the Mini
-  App no `start_param`, so **the Mini App reads `startapp` from its own URL**. When the phone
-  is still to come, the payload is also kept in memory for an hour (`StartPayloads`) and
-  carried by the button sent after the phone.
-- **The contact**: accepted only if `contact.user_id == from.id` (otherwise "Iltimos,
-  oʻzingizning raqamingizni yuboring…" with the keyboard again); normalised to
-  `+998XXXXXXXXX`, any other country refused; a phone another account has is **never
-  overwritten or merged** ("Bu raqam boshqa hisobga biriktirilgan." + support, a masked
-  warning in the log). Saved by `UserService.savePhoneFromBot` (the profile's uniqueness rule,
-  audit `PHONE_SHARED_VIA_BOT`), then two messages: the masked number with the keyboard
-  removed, and "Endi maydonni tanlang va band qiling 👇" with the open button.
-- Any other text: before the phone, the request again with the button; after it, the open button.
+  `t.me/{bot}?start=game_{id}`) — if it is a valid start parameter (`[A-Za-z0-9_-]{1,64}`,
+  `StartPayloads.valid`), the open button goes to `MINIAPP_URL?startapp=<payload>`. A
+  `web_app` button gives the Mini App no `start_param`, so **the Mini App reads `startapp`
+  from its own URL**.
+- **The contact** — from that keyboard, or from the Mini App's `requestContact` (Telegram
+  posts it into this chat as a contact message, even for a user who never pressed /start; the
+  user row then already exists from the Mini App sign-in, or is created here and found by the
+  first sign-in): accepted only if `contact.user_id == from.id` (a forwarded or someone
+  else's contact gets "Faqat oʻz raqamingizni ulashing…" with the keyboard again); normalised
+  to `+998XXXXXXXXX`, any other country refused; a phone another account has is **never
+  overwritten or merged** ("Bu raqam boshqa hisobga ulangan." + support, a masked warning in
+  the log). Saved verified by `UserService.saveVerifiedPhone` (audit `PHONE_SHARED_VIA_BOT`),
+  replacing an older phone, then two messages: "✅ Rahmat! Raqamingiz saqlandi: +998 91 *** **
+  43" with the keyboard removed, and "Ilovaga qayting 👇" with the open button.
+- Any other text: "Maydon tanlash va band qilish uchun ilovani oching 👇" with the open button.
 - **`/help`**: the three steps, the cancellation rule in one line, the support contact
   (when `SUPPORT_USERNAME` is set) and the open button.
 - **`/language`**: inline buttons "🇺🇿 Oʻzbekcha", "🇷🇺 Русский", "🇬🇧 English"

@@ -10,7 +10,6 @@ import uz.minipolya.minipolya_backend.service.AuthService;
 import uz.minipolya.minipolya_backend.service.TelegramBotService;
 import uz.minipolya.minipolya_backend.service.UserService;
 
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,7 +26,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * The bot's flow over a mocked Telegram API: the real TelegramBotService, BotTexts, banner
- * and start payloads, with the services given by the test (mocks, or real ones).
+ with the services given by the test (mocks, or real ones).
  * Records every Bot API call so a test can read what the user was sent.
  */
 final class BotFixture {
@@ -75,7 +74,6 @@ final class BotFixture {
     final BotTexts texts = new BotTexts();
     final TelegramBotService botService = new TelegramBotService(api);
     final TelegramBanner banner = new TelegramBanner(api, botService, values);
-    final StartPayloads startPayloads = new StartPayloads(Clock.systemUTC());
 
     private long nextMessageId = 100;
 
@@ -95,7 +93,7 @@ final class BotFixture {
     }
 
     TelegramBotFlow flow(AuthService authService, UserService userService) {
-        return new TelegramBotFlow(authService, userService, botService, banner, texts, startPayloads, properties);
+        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties);
     }
 
     /** Every Bot API call so far, in order (uploads included), sends only. */

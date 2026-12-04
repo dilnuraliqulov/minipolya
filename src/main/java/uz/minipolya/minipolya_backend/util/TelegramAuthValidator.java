@@ -42,18 +42,8 @@ public class TelegramAuthValidator {
         if (initData == null || initData.isBlank()) {
             throw new UnauthorizedException("Empty Telegram initData");
         }
-
-        Map<String, String> params = parse(initData);
-
-        String providedHash = params.remove("hash");
-        if (providedHash == null || providedHash.isBlank()) {
-            throw new UnauthorizedException("Telegram initData is missing hash");
-        }
-
-        String dataCheckString = buildDataCheckString(params);
-        String expectedHash = computeHash(dataCheckString);
-
-        if (!constantTimeEquals(expectedHash, providedHash)) {
+        Map<String, String> params = verifiedFields(initData);
+        if (params == null) {
             log.warn("Telegram initData signature mismatch");
             throw new UnauthorizedException("Invalid Telegram signature");
         }
@@ -64,6 +54,24 @@ public class TelegramAuthValidator {
         }
 
         return parseUser(userJson);
+    }
+
+    /**
+     * The fields of a Telegram-signed query string (initData, or the answer Telegram gives the
+     * Mini App after {@code requestContact}), without {@code hash}, when the signature matches
+     * this bot's token; null when it is missing or does not match.
+     */
+    public Map<String, String> verifiedFields(String signed) {
+        if (signed == null || signed.isBlank()) {
+            return null;
+        }
+        Map<String, String> params = parse(signed);
+        String providedHash = params.remove("hash");
+        if (providedHash == null || providedHash.isBlank()) {
+            return null;
+        }
+        String expectedHash = computeHash(buildDataCheckString(params));
+        return constantTimeEquals(expectedHash, providedHash) ? params : null;
     }
 
     private Map<String, String> parse(String initData) {

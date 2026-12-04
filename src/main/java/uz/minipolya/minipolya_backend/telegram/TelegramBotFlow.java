@@ -13,6 +13,7 @@ import uz.minipolya.minipolya_backend.service.TelegramBotService;
 import uz.minipolya.minipolya_backend.service.UserService;
 import uz.minipolya.minipolya_backend.util.PhoneMask;
 import uz.minipolya.minipolya_backend.util.TelegramUserData;
+import uz.minipolya.minipolya_backend.util.UzbekPhone;
 
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,11 @@ import java.util.Optional;
  * or created through {@link AuthService#findOrCreateFromTelegram}, the same code as the Mini
  * App sign-in, and spoken to in their saved {@code user.language}. A blocked user gets only
  * the blocked message.
+ *
+ * <p>The bot never insists on the phone: /start welcomes and opens the Mini App, which asks
+ * for the phone when an action needs it. {@code /start share_phone} (the Mini App's fallback
+ * deep link) is the one place the bot asks, with the request_contact keyboard. A contact —
+ * from that keyboard or from the Mini App's {@code requestContact} — lands in {@link #contact}.
  */
 @Slf4j
 @Component
@@ -31,13 +37,14 @@ public class TelegramBotFlow {
 
     /** callback_data of the /language buttons: "lang:uz", "lang:ru", "lang:en". */
     static final String LANGUAGE_CALLBACK = "lang:";
+    /** {@code t.me/<bot>?start=share_phone}: the Mini App sends the user here for their phone. */
+    static final String SHARE_PHONE = "share_phone";
 
     private final AuthService authService;
     private final UserService userService;
     private final TelegramBotService bot;
     private final TelegramBanner banner;
     private final BotTexts texts;
-    private final StartPayloads startPayloads;
     private final AppProperties appProperties;
 
     public void onMessage(JsonNode message) {
@@ -67,11 +74,9 @@ public class TelegramBotFlow {
             bot.send(chatId, texts.get(language, "help") + supportLine(language), openButton(language, null));
         } else if ("language".equals(command)) {
             bot.send(chatId, texts.get(language, "language.choose"), languageButtons());
-        } else if (user.getPhone() == null) {
-            // Anything else before the phone: ask for it again, with the button.
-            bot.send(chatId, texts.get(language, "contact.ask"), askPhoneKeyboard(language));
         } else {
-            bot.send(chatId, texts.get(language, "contact.next"), openButton(language, null));
+            // Anything else: point at the Mini App. The phone is asked for there, when needed.
+            bot.send(chatId, texts.get(language, "open.hint"), openButton(language, null));
         }
     }
 
@@ -119,63 +124,56 @@ public class TelegramBotFlow {
     // ---- /start ----
 
     private void start(long chatId, User user, JsonNode from, String language, String payload) {
+        if (SHARE_PHONE.equals(payload)) {
+            bot.send(chatId, texts.get(language, "share.ask"), askPhoneKeyboard(language));
+            return;
+        }
         String startParam = StartPayloads.valid(payload).orElse(null);
         String firstName = TelegramHtml.escape(firstName(user, from));
-        if (user.getPhone() == null) {
-            if (startParam != null) {
-                startPayloads.remember(user.getTelegramId(), startParam);
-            }
-            banner.send(chatId, texts.get(language, "start.greeting", "firstName", firstName),
-                    openButton(language, startParam));
-            bot.send(chatId, texts.get(language, "start.ask_phone"), askPhoneKeyboard(language));
-        } else {
-            banner.send(chatId, texts.get(language, "start.welcome", "firstName", firstName),
-                    openButton(language, startParam));
-        }
+        banner.send(chatId, texts.get(language, "start.welcome", "firstName", firstName),
+                openButton(language, startParam));
     }
 
     // ---- The contact ----
 
     /**
-     * A shared contact: only the sender's own (contact.user_id == from.id), only an Uzbek
-     * number, and never one another account already has. Then saved, confirmed (masked) with
-     * the keyboard removed, and followed by the open button — carrying a deep link that came
-     * with an earlier /start.
+     * A shared contact, from the reply keyboard or from the Mini App's requestContact (which
+     * arrives the same way, also for a user who never pressed /start): only the sender's own
+     * (contact.user_id == from.id), only an Uzbek number, and never one another account
+     * already has. Then saved as verified — replacing an older phone — confirmed masked with
+     * the keyboard removed, and followed by the open button.
      */
     private void contact(long chatId, User user, JsonNode from, JsonNode contact, String language) {
         long fromId = from.path("id").asLong();
         if (!contact.path("user_id").canConvertToLong() || contact.path("user_id").asLong() != fromId) {
+            log.info("[telegram] user={} sent a contact that is not their own: refused", fromId);
             bot.send(chatId, texts.get(language, "contact.not_own"), askPhoneKeyboard(language));
             return;
         }
         String phone = uzbekPhone(contact.path("phone_number").asString("")).orElse(null);
         if (phone == null) {
             log.info("[telegram] user={} shared a non-Uzbek number", fromId);
-            bot.send(chatId, texts.get(language, "contact.not_uzbek"), null);
+            bot.send(chatId, texts.get(language, "contact.not_uzbek"), TelegramKeyboards.removeKeyboard());
             return;
         }
         try {
-            userService.savePhoneFromBot(user.getId(), phone);
+            userService.saveVerifiedPhone(user.getId(), phone, UserService.PhoneSource.BOT);
         } catch (PhoneTakenException ex) {
             log.warn("[telegram] user={} shared {}, which another account already has: not saved",
                     fromId, PhoneMask.mask(phone));
-            bot.send(chatId, texts.get(language, "contact.taken") + supportLine(language), null);
+            bot.send(chatId, texts.get(language, "contact.taken") + supportLine(language),
+                    TelegramKeyboards.removeKeyboard());
             return;
         }
         log.info("[telegram] user={} saved phone {}", fromId, PhoneMask.mask(phone));
         bot.send(chatId, texts.get(language, "contact.saved", "phone", PhoneMask.mask(phone)),
                 TelegramKeyboards.removeKeyboard());
-        String startParam = startPayloads.take(fromId).orElse(null);
-        bot.send(chatId, texts.get(language, "contact.next"), openButton(language, startParam));
+        bot.send(chatId, texts.get(language, "contact.next"), openButton(language, null));
     }
 
-    /**
-     * {@code +998XXXXXXXXX}, from however Telegram wrote the number ("998901234558",
-     * "+998 90 123 45 58"); empty for any other country.
-     */
+    /** {@code +998XXXXXXXXX} from however Telegram wrote it; empty for any other country. */
     static Optional<String> uzbekPhone(String raw) {
-        String digits = raw == null ? "" : raw.replaceAll("\\D", "");
-        return digits.length() == 12 && digits.startsWith("998") ? Optional.of("+" + digits) : Optional.empty();
+        return UzbekPhone.normalise(raw);
     }
 
     // ---- Shared pieces ----

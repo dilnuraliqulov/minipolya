@@ -71,6 +71,8 @@ public enum AuditAction {
     PROFILE_UPDATED,
     /** The user shared their own Telegram contact with the bot; the number itself is never logged. */
     PHONE_SHARED_VIA_BOT,
+    /** The same, from the Mini App's requestContact (Telegram-signed); never the number. */
+    PHONE_SHARED_IN_MINIAPP,
 
     // ---- System ----
     BOOKING_CONFIRMED,
