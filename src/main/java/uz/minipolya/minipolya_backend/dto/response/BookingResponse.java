@@ -143,6 +143,26 @@ public class BookingResponse {
      */
     private PaymentState paymentState;
 
+    /**
+     * Where the money given back for this booking stands, from its payment rows: {@code refunded}
+     * (the provider gave it back), {@code in_progress} (asked for, no answer yet — the reconcile
+     * job finishes it) or {@code failed} (the provider declined; an admin retries it or marks it
+     * refunded by hand). The worst of them when there are several; absent when nothing was given
+     * back or asked for. Every view.
+     */
+    private RefundState refundState;
+    /** Tiyin: all the card money given back or being given back for this booking; with {@link #refundState}. */
+    private Long refundTotal;
+
+    public enum RefundState {
+        REFUNDED, IN_PROGRESS, FAILED;
+
+        @com.fasterxml.jackson.annotation.JsonValue
+        public String getValue() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
     public enum PaymentState {
         PAID, PROCESSING, DECLINED, FAILED, NONE;
 

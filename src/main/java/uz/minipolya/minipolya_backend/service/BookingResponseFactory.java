@@ -138,6 +138,33 @@ public class BookingResponseFactory {
         response.setPaymentState(paymentStateOf(payments));
         response.setPaidInCash(paidInCash(payments));
         response.setOfdUrl(ofdUrlOf(payments));
+        setRefund(response, payments);
+    }
+
+    /**
+     * {@code refundState} / {@code refundTotal}: money given back is a {@code refunded} refund
+     * row; money being given back is the original still {@code return_pending}; money the
+     * provider would not give back is the original left {@code refund_failed}.
+     */
+    static void setRefund(BookingResponse response, List<Payment> payments) {
+        long refunded = 0;
+        long pending = 0;
+        long failed = 0;
+        for (Payment p : payments) {
+            long amount = p.getAmount() == null ? 0 : Math.abs(p.getAmount());
+            if (p.getPaymentType() == Payment.PaymentType.REFUND) {
+                if (p.getStatus() == Payment.Status.REFUNDED) refunded += amount;
+            } else if (p.getAmount() != null && p.getAmount() > 0) {
+                if (p.getStatus() == Payment.Status.RETURN_PENDING) pending += amount;
+                else if (p.getStatus() == Payment.Status.REFUND_FAILED) failed += amount;
+            }
+        }
+        long total = refunded + pending + failed;
+        if (total == 0) return;
+        response.setRefundTotal(total);
+        response.setRefundState(failed > 0 ? BookingResponse.RefundState.FAILED
+                : pending > 0 ? BookingResponse.RefundState.IN_PROGRESS
+                : BookingResponse.RefundState.REFUNDED);
     }
 
     /** The fiscal receipt link of the booking's latest kept card payment, when ATMOS returned one. */
