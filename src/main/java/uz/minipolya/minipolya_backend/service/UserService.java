@@ -56,7 +56,9 @@ public class UserService {
     @Transactional
     public UserResponse updateProfile(UUID userId, UpdateUserRequest request) {
         String firstName = namePart("firstName", request.getFirstName());
-        String lastName = namePart("lastName", request.getLastName());
+        // The last name is optional: an empty one clears it.
+        boolean clearLastName = request.getLastName() != null && request.getLastName().isBlank();
+        String lastName = clearLastName ? null : namePart("lastName", request.getLastName());
         String phone = phone(request.getPhone());
 
         User user = findOrThrow(userId);
@@ -72,10 +74,11 @@ public class UserService {
         if (firstName != null) {
             user.setFirstName(firstName);
         }
-        if (lastName != null) {
+        if (lastName != null || clearLastName) {
             user.setLastName(lastName);
         }
-        if (firstName != null || lastName != null) {
+        if ((firstName != null || lastName != null || clearLastName)
+                && fullName(user.getFirstName(), user.getLastName()) != null) {
             user.setName(fullName(user.getFirstName(), user.getLastName()));
         }
 

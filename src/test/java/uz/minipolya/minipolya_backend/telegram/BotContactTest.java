@@ -119,14 +119,26 @@ class BotContactTest {
     }
 
     @Test
-    void theFullNumberIsNeverLogged(org.springframework.boot.test.system.CapturedOutput output) {
+    void theConfirmationIsLoggedWithItsPathAndClientButNeverTheNumber(
+            org.springframework.boot.test.system.CapturedOutput output) {
         String phone = uniqueUzPhone();
+        bot.clients.remember(tg, "android 8.0");
 
         flow.onMessage(BotFixture.contact(tg, tg, phone));
         flow.onMessage(BotFixture.contact(tg, tg + 1, phone));
 
-        assertThat(output.getAll()).doesNotContain(phone).doesNotContain(phone.substring(1))
-                .contains("+998 77 *** ** " + phone.substring(11));
+        assertThat(output.getAll())
+                .contains("phone confirmed via polling/bot (client android 8.0)")
+                .doesNotContain(phone).doesNotContain(phone.substring(1))
+                .doesNotContain(phone.substring(4));
+    }
+
+    @Test
+    void theClientIsUnknownWhenTheUserNeverOpenedTheMiniApp(
+            org.springframework.boot.test.system.CapturedOutput output) {
+        flow.onMessage(BotFixture.contact(tg, tg, uniqueUzPhone()));
+
+        assertThat(output.getAll()).contains("phone confirmed via polling/bot (client unknown)");
     }
 
     @Test

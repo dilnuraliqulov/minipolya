@@ -163,13 +163,33 @@ class BotStartTest {
     }
 
     @Test
-    void theUsersSavedLanguageIsUsed() {
+    void theWelcomeSpeaksTheTelegramAppsLanguage() {
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "ru"));
+        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Ali!</b>");
+        assertThat(bot.last().markup().toString()).contains("⚽ Открыть приложение");
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "en-US"));
+        assertThat(bot.last().text()).startsWith("<b>Hello, Ali!</b>");
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "uz"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+    }
+
+    @Test
+    void anyOtherOrNoTelegramLanguageGetsUzbekWhateverTheSavedLanguage() {
         user.setLanguage("ru");
 
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "de"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
 
-        assertThat(bot.sent().getFirst().text()).startsWith("<b>Здравствуйте, Ali!</b>");
-        assertThat(bot.last().markup().toString()).contains("⚽ Открыть приложение");
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+    }
+
+    @Test
+    void theSharePhoneRequestIsInTheTelegramAppsLanguageToo() {
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone", "ru"));
+        assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
     }
 
     @Test

@@ -19,18 +19,25 @@
   first Telegram sign-in **always starts in `uz`**, whatever Telegram's `language_code`
   says; `PATCH /api/users/me` `language` is the only way to change it.
 - **Profile** (`PATCH /api/users/me`, all optional, non-null applied): `name`,
-  `language`, `firstName` / `lastName` (trimmed, 1–60 — "firstName must be between 1
-  and 60 characters"). `firstName` / `lastName` are **only ever set by the user**, never from
-  Telegram (absent from `UserResponse` until then); setting either rewrites `name` as
-  "first last". Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
+  `language`, `firstName` (trimmed, 1–60 — "firstName must be between 1 and 60
+  characters") and `lastName` (**optional**: trimmed, up to 60; an empty string clears it).
+  Setting either rewrites `name` as "first last", or just "first" without a last name.
+- **The first name comes from Telegram**: `AuthService.findOrCreateFromTelegram` (the Mini
+  App sign-in and every bot message) fills `firstName` from Telegram's `first_name` when the
+  user has none — trimmed, cut to 60 — and audits it as `PROFILE_UPDATED`. A first name the
+  user set is never overwritten, and the last name is never taken from Telegram. The Mini App
+  asks for a first name only when Telegram had none. Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
   phone already saved is accepted (no change), any other value is **400
   `PHONE_NOT_EDITABLE`** — a typed number cannot be verified.
 
 ## The phone
 
 - **Only the user's own Telegram contact sets it**, marked verified with
-  `users.phone_verified_at` (changeset 058; phones saved before it count as verified, so
-  nothing changed for those users). `UserService.saveVerifiedPhone` is the one write: a new
+  `users.phone_verified_at` (changeset 058 marked every saved phone verified; **changeset
+  059 corrects it**: verified stays only where the last audited write of the phone was a
+  Telegram share — `PHONE_SHARED_VIA_BOT` / `PHONE_SHARED_IN_MINIAPP`. A phone typed into the
+  old profile form (`PROFILE_UPDATED` with `phoneChanged`) or with no audited write at all is
+  unverified, and the Mini App asks for it once, through Telegram). `UserService.saveVerifiedPhone` is the one write: a new
   contact replaces the old phone ("Raqamni yangilash"); a phone another account has is
   **409 `PHONE_IN_USE`** — never overwritten, accounts never merged. Audited
   `PHONE_SHARED_VIA_BOT` or `PHONE_SHARED_IN_MINIAPP` with `phoneChanged` (and
@@ -42,7 +49,7 @@
     into the bot chat even for a user who never pressed /start (see `telegram-bot.md`);
   - **`POST /api/users/me/phone` `{ contact }`**: the string Telegram hands the Mini App after
     `requestContact` (`contact=<json>&auth_date=…&hash=…`), verified with the bot token exactly
-    like initData (`TelegramAuthValidator.verifiedFields`), at most 10 minutes old, whose
+    like initData (`TelegramAuthValidator.verifiedFields`), at most **5 minutes** old, whose
     `contact.user_id` must be the signed-in user's Telegram id. 400 `CONTACT_INVALID` /
     `CONTACT_NOT_OWN` / `PHONE_NOT_UZBEK` (never 401), 409 `PHONE_IN_USE`. Whichever of the
     two arrives second changes nothing.
@@ -52,7 +59,14 @@
   Browsing, stadium pages, availability and `/api/cards` never need it.
 - `GET /api/users/me` (and the sign-in's `user`) carry `phoneVerified` (always present) and
   `maskedPhone` (`+998 90 *** ** 58`, absent without a phone).
-- Logs show only `PhoneMask` (`+998 90 *** ** 58`), never a full number.
+- **Which path confirmed it** is logged at INFO, never with the number:
+  `[phone] user=<id> phone confirmed via signed callback (client ios 8.0)` or
+  `… via polling/bot (client android 7.10)`. The client is the Mini App's
+  `X-Telegram-Client` header (`<platform> <version>`), sent with the sign-in and the signed
+  contact and kept in memory per Telegram user for a day (`telegram/TelegramClients`); the
+  bot's own update carries none, so the bot path uses the last sign-in's, or `unknown`.
+  Anything that is not a platform and a version is logged as `unknown`. Only a refused
+  number ever appears, masked (`PhoneMask`: `+998 90 *** ** 58`).
 
 ## Auth
 

@@ -45,13 +45,16 @@ Telegram. A failure is logged and never stops the application.
 ## The conversation (`TelegramBotFlow`)
 
 Every user is found or created by **`AuthService.findOrCreateFromTelegram`** — the one
-place a Telegram user is created, shared with the Mini App sign-in (a new user: name from
-Telegram, language uz). Every message is in the user's saved `user.language`.
+place a Telegram user is created, shared with the Mini App sign-in (a new user: name and first
+name from Telegram, language uz; an existing user without a first name gets Telegram's). Every message except /start is in the user's saved `user.language`.
 
 - **Blocked** user: only "Hisobingiz bloklangan." plus the support contact, for any message
   or button.
 - **The bot never insists on the phone.** The Mini App asks for it at the moment an action
   needs it (see `users-and-auth.md`, "The phone").
+- **`/start`** (and `/start share_phone`) speaks the **language of the user's Telegram
+  app**: `from.language_code` cut to its first part (`en-US` → `en`), uz / ru / en, anything
+  else or none → Uzbek. Every other message uses the saved `user.language`.
 - **`/start`**: one message, phone or not — the banner photo with a short welcome (what
   MiniPolya does) and the inline `web_app` button "⚽ Ilovani ochish" (with the deep link, if
   any). The first name is HTML-escaped.
@@ -72,7 +75,8 @@ Telegram, language uz). Every message is in the user's saved `user.language`.
   to `+998XXXXXXXXX`, any other country refused; a phone another account has is **never
   overwritten or merged** ("Bu raqam boshqa hisobga ulangan." + support, a masked warning in
   the log). Saved verified by `UserService.saveVerifiedPhone` (audit `PHONE_SHARED_VIA_BOT`),
-  replacing an older phone, then two messages: "✅ Rahmat! Raqamingiz saqlandi: +998 91 *** **
+  replacing an older phone (logged `phone confirmed via polling/bot (client …)`, see
+  `users-and-auth.md`), then two messages: "✅ Rahmat! Raqamingiz saqlandi: +998 91 *** **
   43" with the keyboard removed, and "Ilovaga qayting 👇" with the open button.
 - Any other text: "Maydon tanlash va band qilish uchun ilovani oching 👇" with the open button.
 - **`/help`**: the three steps, the cancellation rule in one line, the support contact

@@ -46,6 +46,7 @@ public class TelegramBotFlow {
     private final TelegramBanner banner;
     private final BotTexts texts;
     private final AppProperties appProperties;
+    private final TelegramClients telegramClients;
 
     public void onMessage(JsonNode message) {
         JsonNode from = message.path("from");
@@ -69,7 +70,8 @@ public class TelegramBotFlow {
         String text = message.path("text").asString("").trim();
         String command = command(text);
         if ("start".equals(command)) {
-            start(chatId, user, from, language, argument(text));
+            // /start speaks the language of the user's Telegram app (uz by default), not the saved one.
+            start(chatId, user, from, telegramLanguage(from), argument(text));
         } else if ("help".equals(command)) {
             bot.send(chatId, texts.get(language, "help") + supportLine(language), openButton(language, null));
         } else if ("language".equals(command)) {
@@ -156,8 +158,9 @@ public class TelegramBotFlow {
             bot.send(chatId, texts.get(language, "contact.not_uzbek"), TelegramKeyboards.removeKeyboard());
             return;
         }
+        boolean confirmed;
         try {
-            userService.saveVerifiedPhone(user.getId(), phone, UserService.PhoneSource.BOT);
+            confirmed = userService.saveVerifiedPhone(user.getId(), phone, UserService.PhoneSource.BOT);
         } catch (PhoneTakenException ex) {
             log.warn("[telegram] user={} shared {}, which another account already has: not saved",
                     fromId, PhoneMask.mask(phone));
@@ -165,7 +168,11 @@ public class TelegramBotFlow {
                     TelegramKeyboards.removeKeyboard());
             return;
         }
-        log.info("[telegram] user={} saved phone {}", fromId, PhoneMask.mask(phone));
+        if (confirmed) {
+            // The Mini App, polling GET /api/users/me, picks it up from here. Never the number.
+            log.info("[phone] user={} phone confirmed via polling/bot (client {})",
+                    user.getId(), telegramClients.lastClient(fromId));
+        }
         bot.send(chatId, texts.get(language, "contact.saved", "phone", PhoneMask.mask(phone)),
                 TelegramKeyboards.removeKeyboard());
         bot.send(chatId, texts.get(language, "contact.next"), openButton(language, null));
@@ -245,6 +252,16 @@ public class TelegramBotFlow {
     private static String textOrNull(JsonNode node, String field) {
         String value = node.path(field).asString("");
         return value.isEmpty() ? null : value;
+    }
+
+    /**
+     * The user's Telegram language as one of uz / ru / en: {@code language_code} ("ru",
+     * "en-US", "uz") cut to its first part; anything else, or none, is Uzbek.
+     */
+    static String telegramLanguage(JsonNode from) {
+        String code = from.path("language_code").asString("").trim().toLowerCase();
+        int cut = code.indexOf('-') >= 0 ? code.indexOf('-') : code.indexOf('_');
+        return BotTexts.language(cut >= 0 ? code.substring(0, cut) : code);
     }
 
     /** "start" for "/start", "/start payload" and "/start@MiniPolyaBot"; null when not a command. */

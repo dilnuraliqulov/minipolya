@@ -71,6 +71,22 @@ class UserProfileTest {
     }
 
     @Test
+    void theLastNameIsOptionalAndAnEmptyOneClearsIt() throws Exception {
+        patchMe("{\"firstName\":\"Jasur\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Jasur"))
+                .andExpect(jsonPath("$.data.lastName").doesNotExist());
+
+        patchMe("{\"lastName\":\"Toshmatov\"}").andExpect(jsonPath("$.data.name").value("Jasur Toshmatov"));
+
+        patchMe("{\"lastName\":\"  \"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lastName").doesNotExist())
+                .andExpect(jsonPath("$.data.name").value("Jasur"));
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLastName()).isNull();
+    }
+
+    @Test
     void invalidValuesAre400WithTheirOwnMessage() throws Exception {
         patchMe("{\"firstName\":\"   \"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("firstName must be between 1 and 60 characters"));

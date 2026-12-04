@@ -12,6 +12,7 @@ import uz.minipolya.minipolya_backend.exception.ContactRejectedException;
 import uz.minipolya.minipolya_backend.exception.PhoneTakenException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
+import uz.minipolya.minipolya_backend.telegram.TelegramClients;
 import uz.minipolya.minipolya_backend.util.PhoneMask;
 import uz.minipolya.minipolya_backend.util.TelegramAuthValidator;
 import uz.minipolya.minipolya_backend.util.UzbekPhone;
@@ -38,7 +39,7 @@ import java.util.UUID;
 public class PhoneShareService {
 
     /** A signed contact older than this is refused (a replay of an old share). */
-    static final Duration MAX_AGE = Duration.ofMinutes(10);
+    static final Duration MAX_AGE = Duration.ofMinutes(5);
 
     private final TelegramAuthValidator validator;
     private final UserRepository userRepository;
@@ -46,7 +47,11 @@ public class PhoneShareService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    public UserResponse shareFromMiniApp(UUID userId, String signedContact) {
+    /**
+     * @param client the Mini App's {@code X-Telegram-Client} header ("ios 8.0"), only for the
+     *               log line; absent or malformed is logged as "unknown"
+     */
+    public UserResponse shareFromMiniApp(UUID userId, String signedContact, String client) {
         Map<String, String> fields = validator.verifiedFields(signedContact);
         if (fields == null) {
             log.warn("[phone] user={} sent a contact Telegram did not sign", userId);
@@ -73,7 +78,8 @@ public class PhoneShareService {
         }
         try {
             if (userService.saveVerifiedPhone(userId, phone, UserService.PhoneSource.MINI_APP)) {
-                log.info("[phone] user={} saved phone {} from the Mini App", userId, PhoneMask.mask(phone));
+                log.info("[phone] user={} phone confirmed via signed callback (client {})",
+                        userId, TelegramClients.describe(client));
             }
         } catch (PhoneTakenException ex) {
             log.warn("[phone] user={} shared {}, which another account already has: not saved",

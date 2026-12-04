@@ -74,6 +74,7 @@ final class BotFixture {
     final BotTexts texts = new BotTexts();
     final TelegramBotService botService = new TelegramBotService(api);
     final TelegramBanner banner = new TelegramBanner(api, botService, values);
+    final TelegramClients clients = new TelegramClients(java.time.Clock.systemUTC());
 
     private long nextMessageId = 100;
 
@@ -93,7 +94,7 @@ final class BotFixture {
     }
 
     TelegramBotFlow flow(AuthService authService, UserService userService) {
-        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties);
+        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties, clients);
     }
 
     /** Every Bot API call so far, in order (uploads included), sends only. */
@@ -115,9 +116,18 @@ final class BotFixture {
     }
 
     static JsonNode message(long userId, String firstName, String text) {
+        return message(userId, firstName, text, null);
+    }
+
+    /** A message from a Telegram app set to {@code languageCode} ("ru", "en-US"; null = none). */
+    static JsonNode message(long userId, String firstName, String text, String languageCode) {
         Map<String, Object> message = new HashMap<>();
         message.put("message_id", 1);
-        message.put("from", Map.of("id", userId, "is_bot", false, "first_name", firstName));
+        Map<String, Object> from = new HashMap<>(Map.of("id", userId, "is_bot", false, "first_name", firstName));
+        if (languageCode != null) {
+            from.put("language_code", languageCode);
+        }
+        message.put("from", from);
         message.put("chat", Map.of("id", userId, "type", "private"));
         message.put("text", text);
         return JSON.valueToTree(message);

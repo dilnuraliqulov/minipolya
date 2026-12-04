@@ -69,7 +69,7 @@ class PhoneShareServiceTest {
 
     @Test
     void theOwnSignedContactIsSavedNormalised() {
-        UserResponse me = service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, TOKEN));
+        UserResponse me = service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, TOKEN), "ios 8.0");
 
         verify(userService).saveVerifiedPhone(userId, "+998911234543", UserService.PhoneSource.MINI_APP);
         assertThat(me.isPhoneVerified()).isTrue();
@@ -77,45 +77,58 @@ class PhoneShareServiceTest {
 
     @Test
     void someoneElsesContactIsRefused() {
-        assertCode(() -> service.shareFromMiniApp(userId, signed(TG + 1, "998911234543", NOW, TOKEN)),
+        assertCode(() -> service.shareFromMiniApp(userId, signed(TG + 1, "998911234543", NOW, TOKEN), "ios 8.0"),
                 "CONTACT_NOT_OWN");
         verify(userService, never()).saveVerifiedPhone(any(), anyString(), any());
     }
 
     @Test
     void aContactNotSignedWithThisBotsTokenIsRefused() {
-        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, "999:OTHER")),
+        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, "999:OTHER"), "ios 8.0"),
                 "CONTACT_INVALID");
         String tampered = signed(TG, "998911234543", NOW, TOKEN).replace("4543", "4544");
-        assertCode(() -> service.shareFromMiniApp(userId, tampered), "CONTACT_INVALID");
+        assertCode(() -> service.shareFromMiniApp(userId, tampered, "ios 8.0"), "CONTACT_INVALID");
         verify(userService, never()).saveVerifiedPhone(any(), anyString(), any());
     }
 
     @Test
-    void anOldContactIsRefused() {
+    void aContactSignedMoreThanFiveMinutesAgoIsRefused() {
+        assertThat(PhoneShareService.MAX_AGE).isEqualTo(java.time.Duration.ofMinutes(5));
         assertCode(() -> service.shareFromMiniApp(userId,
-                signed(TG, "998911234543", NOW.minus(PhoneShareService.MAX_AGE).minusSeconds(1), TOKEN)),
+                signed(TG, "998911234543", NOW.minusSeconds(5 * 60 + 1), TOKEN), "ios 8.0"),
                 "CONTACT_INVALID");
+        service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW.minusSeconds(4 * 60), TOKEN), "ios 8.0");
+        verify(userService).saveVerifiedPhone(userId, "+998911234543", UserService.PhoneSource.MINI_APP);
     }
 
     @Test
     void aNonUzbekNumberIsRefused() {
-        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "79123456789", NOW, TOKEN)), "PHONE_NOT_UZBEK");
+        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "79123456789", NOW, TOKEN), "ios 8.0"), "PHONE_NOT_UZBEK");
     }
 
     @Test
     void anotherAccountsNumberIsPhoneInUseAndLoggedMasked(CapturedOutput output) {
         when(userService.saveVerifiedPhone(eq(userId), eq("+998911234543"), any())).thenThrow(new PhoneTakenException());
 
-        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "+998911234543", NOW, TOKEN)), "PHONE_IN_USE");
+        assertCode(() -> service.shareFromMiniApp(userId, signed(TG, "+998911234543", NOW, TOKEN), "ios 8.0"), "PHONE_IN_USE");
         assertThat(output.getAll()).contains("+998 91 *** ** 43").doesNotContain("998911234543");
     }
 
     @Test
-    void aSavedNumberIsLoggedMaskedOnly(CapturedOutput output) {
-        service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, TOKEN));
+    void theConfirmationIsLoggedWithItsPathAndClientButNeverTheNumber(CapturedOutput output) {
+        service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, TOKEN), "tdesktop 7.10");
 
-        assertThat(output.getAll()).contains("+998 91 *** ** 43").doesNotContain("998911234543");
+        assertThat(output.getAll())
+                .contains("phone confirmed via signed callback (client tdesktop 7.10)")
+                .doesNotContain("998911234543").doesNotContain("*** ** 43");
+    }
+
+    @Test
+    void aMissingOrOddClientHeaderIsLoggedAsUnknown(CapturedOutput output) {
+        service.shareFromMiniApp(userId, signed(TG, "998911234543", NOW, TOKEN), "ios\n8.0 FAKE LOG LINE");
+
+        assertThat(output.getAll()).contains("phone confirmed via signed callback (client unknown)")
+                .doesNotContain("FAKE LOG LINE");
     }
 
     private static void assertCode(Runnable call, String code) {

@@ -24,3 +24,17 @@ from the user's own Telegram contact. Details: `docs/claude/users-and-auth.md`, 
 - The phone-taken code is now **`PHONE_IN_USE`** (was `PHONE_TAKEN`); it can no longer come
   from `PATCH /api/users/me`.
 - New audit action `PHONE_SHARED_IN_MINIAPP` (admin journal label needed).
+
+## Follow-ups (same day)
+
+- **Changeset 059**: only phones last shared through Telegram stay `phoneVerified`; phones
+  typed into the old profile form are `phoneVerified: false` again, so those users go through
+  the phone flow once.
+- **`X-Telegram-Client: <platform> <version>`** (e.g. `ios 8.0`): send it with
+  `POST /api/auth/telegram` and `POST /api/users/me/phone`. Logged only; never required.
+  Allowed by CORS.
+- The signed contact must be at most **5 minutes** old (was 10).
+- **`firstName` is filled from Telegram's `first_name`** at sign-in when the user has none.
+  Ask for a first name only when it is still absent.
+- **`lastName` is optional**: `PATCH /api/users/me` `{ "lastName": "" }` clears it; `name` is
+  then just the first name.

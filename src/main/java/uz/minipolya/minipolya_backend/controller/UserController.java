@@ -7,7 +7,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import uz.minipolya.minipolya_backend.telegram.TelegramClients;
 import org.springframework.web.bind.annotation.RestController;
 import uz.minipolya.minipolya_backend.dto.request.SharePhoneRequest;
 import uz.minipolya.minipolya_backend.dto.request.UpdateUserRequest;
@@ -44,7 +46,10 @@ public class UserController {
      */
     @PostMapping("/me/phone")
     public ApiResponse<UserResponse> sharePhone(@AuthenticationPrincipal UUID userId,
-                                                @Valid @RequestBody SharePhoneRequest request) {
-        return ApiResponse.ok(phoneShareService.shareFromMiniApp(userId, request.getContact()), "Phone saved");
+                                                @Valid @RequestBody SharePhoneRequest request,
+                                                @RequestHeader(value = TelegramClients.HEADER, required = false)
+                                                String client) {
+        return ApiResponse.ok(phoneShareService.shareFromMiniApp(userId, request.getContact(), client),
+                "Phone saved");
     }
 }

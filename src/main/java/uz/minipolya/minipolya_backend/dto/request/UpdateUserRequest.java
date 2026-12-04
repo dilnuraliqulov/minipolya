@@ -27,7 +27,7 @@ public class UpdateUserRequest {
     /** Trimmed, 1-60 characters. Setting it (or lastName) rewrites name as "first last". */
     private String firstName;
 
-    /** Trimmed, 1-60 characters. */
+    /** Optional: trimmed, up to 60 characters; an empty string clears it. */
     private String lastName;
 
     /**
