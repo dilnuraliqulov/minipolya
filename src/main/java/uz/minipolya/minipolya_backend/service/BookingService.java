@@ -594,6 +594,10 @@ public class BookingService {
         return withRefund(booking, refundAmount, true);
     }
 
+    /** Bookings that will not be played: in {@code when=past} even when their hour is still ahead. */
+    static final java.util.List<String> ENDED = java.util.List.of(
+            "cancelled_by_user", "cancelled_by_owner", "cancelled_opponent_left", "expired");
+
     @Transactional(readOnly = true)
     public PageResponse<BookingResponse> getMyBookings(UUID userId, int page, int size) {
         return getMyBookings(userId, null, page, size);
@@ -601,8 +605,8 @@ public class BookingService {
 
     /**
      * R29: the player's bookings, all of them (latest start first, as before), or split:
-     * {@code upcoming} — starting now or later, soonest first; {@code past} — started
-     * already, newest first. Anything else is 400 "Invalid when".
+     * {@code upcoming} — starting now or later and still to be played, soonest first;
+     * {@code past} — started already, or cancelled / expired (never to be played), newest first. Anything else is 400 "Invalid when".
      */
     @Transactional(readOnly = true)
     public PageResponse<BookingResponse> getMyBookings(UUID userId, String when, int page, int size) {
@@ -612,9 +616,9 @@ public class BookingService {
             return PageResponse.from(bookingRepository.findByUserId(userId, pageable), bookingResponseFactory::of);
         }
         return switch (when) {
-            case "upcoming" -> PageResponse.from(bookingRepository.findByUserIdAndStartsAtGreaterThanEqual(userId, now,
+            case "upcoming" -> PageResponse.from(bookingRepository.findUpcomingOfUser(userId, now, ENDED,
                     Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))), bookingResponseFactory::of);
-            case "past" -> PageResponse.from(bookingRepository.findByUserIdAndStartsAtBefore(userId, now,
+            case "past" -> PageResponse.from(bookingRepository.findPastOfUser(userId, now, ENDED,
                     Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))), bookingResponseFactory::of);
             default -> throw new BadRequestException("Invalid when");
         };

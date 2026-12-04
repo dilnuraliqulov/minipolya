@@ -29,6 +29,12 @@ public class BookingResponse {
     private UUID id;
     private UUID stadiumId;
     private String stadiumName;
+    /** R31: the stadium's cover photo (lowest position), relative like every upload; player view, absent without photos. */
+    private String stadiumCoverPhotoUrl;
+    /** R31: the stadium's district; absent on stadiums added before districts. */
+    private String stadiumDistrict;
+    /** R31: the stadium's format ({@code 5x5} … {@code 11x11}). */
+    private String stadiumFormat;
     private UUID userId;
     private UUID gameId;
     private UUID seriesId;

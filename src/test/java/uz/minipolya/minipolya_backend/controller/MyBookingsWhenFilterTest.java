@@ -62,12 +62,19 @@ class MyBookingsWhenFilterTest {
 
     @Test
     void upcomingIsWhatHasNotStartedYetSoonestFirst() throws Exception {
-        assertThat(ids("?when=upcoming")).containsExactlyElementsOf(idsOf(inAnHour, tomorrow, nextWeek));
+        // nextWeek was cancelled: it will not be played, so it is not upcoming.
+        assertThat(ids("?when=upcoming")).containsExactlyElementsOf(idsOf(inAnHour, tomorrow));
     }
 
     @Test
-    void pastIsWhatHasStartedNewestFirst() throws Exception {
-        assertThat(ids("?when=past")).containsExactlyElementsOf(idsOf(yesterday, lastWeek));
+    void pastIsWhatHasStartedOrEndedNewestFirst() throws Exception {
+        assertThat(ids("?when=past")).containsExactlyElementsOf(idsOf(nextWeek, yesterday, lastWeek));
+    }
+
+    @Test
+    void eachBookingNamesItsStadiumsFormat() throws Exception {
+        mvc.perform(get("/api/bookings?when=upcoming").header("Authorization", data.bearer(player)))
+                .andExpect(jsonPath("$.data.content[0].stadiumFormat").isNotEmpty());
     }
 
     @Test
@@ -78,8 +85,8 @@ class MyBookingsWhenFilterTest {
     @Test
     void thePagesFollowTheOrder() throws Exception {
         assertThat(ids("?when=upcoming&size=2&page=0")).containsExactlyElementsOf(idsOf(inAnHour, tomorrow));
-        assertThat(ids("?when=upcoming&size=2&page=1")).containsExactlyElementsOf(idsOf(nextWeek));
-        mvc.perform(get("/api/bookings?when=upcoming&size=2").header("Authorization", data.bearer(player)))
+        assertThat(ids("?when=past&size=2&page=1")).containsExactlyElementsOf(idsOf(lastWeek));
+        mvc.perform(get("/api/bookings?when=past&size=2").header("Authorization", data.bearer(player)))
                 .andExpect(jsonPath("$.data.totalElements").value(3));
     }
 

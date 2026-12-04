@@ -74,7 +74,14 @@ public class BookingResponseFactory {
             setPlayerAmounts(response, booking, cardPricing);
         }
         setPaymentState(response, payments);
+        response.setStadiumCoverPhotoUrl(coverPhotoOf(booking));
         return response;
+    }
+
+    /** R31: the stadium's first photo (photos are ordered by position), or null. */
+    static String coverPhotoOf(Booking booking) {
+        if (booking.getStadium() == null || booking.getStadium().getPhotos() == null) return null;
+        return booking.getStadium().getPhotos().stream().findFirst().map(p -> p.getUrl()).orElse(null);
     }
 
     /**
