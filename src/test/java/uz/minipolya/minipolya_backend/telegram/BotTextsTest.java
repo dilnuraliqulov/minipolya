@@ -41,8 +41,8 @@ class BotTextsTest {
 
     @Test
     void placeholdersAreReplacedLiterally() {
-        assertThat(texts.get("uz", "start.welcome", "firstName", "Ali"))
-                .startsWith("<b>Xush kelibsiz, Ali!</b> ⚽");
+        assertThat(texts.get("ru", "start.welcome", "firstName", "Ali"))
+                .startsWith("<b>Добро пожаловать, Ali!</b>");
         // An apostrophe survives (no MessageFormat).
         assertThat(texts.get("uz", "button.open")).isEqualTo("⚽ MiniPolya'ni ochish");
     }
