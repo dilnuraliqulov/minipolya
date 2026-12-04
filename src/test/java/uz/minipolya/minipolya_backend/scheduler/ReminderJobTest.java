@@ -65,8 +65,8 @@ class ReminderJobTest {
 
         job.sendReminders();
 
-        verify(notificationService).notify(eq(USER_ID), eq(Notification.Type.BOOKING_REMINDER),
-                anyString(), anyString(), eq(Notification.ReferenceType.BOOKING), eq(BOOKING_ID));
+        verify(notificationService).bookingReminder(eq(USER_ID),
+                org.mockito.ArgumentMatchers.argThat(b -> b.getId().equals(BOOKING_ID)), eq(true));
     }
 
     @Test
@@ -87,10 +87,8 @@ class ReminderJobTest {
 
         job.sendReminders();
 
-        // The message names the Tashkent clock time of the real instant, 01:00.
-        verify(notificationService).notify(eq(USER_ID), eq(Notification.Type.BOOKING_REMINDER),
-                anyString(), org.mockito.ArgumentMatchers.contains("01:00"),
-                eq(Notification.ReferenceType.BOOKING), eq(BOOKING_ID));
+        // The message itself (01:00, the Tashkent clock time) is BookingNoticesTest's.
+        verify(notificationService).bookingReminder(USER_ID, nightBooking, true);
     }
 
     @Test
@@ -115,6 +113,6 @@ class ReminderJobTest {
 
         job.sendReminders();
 
-        verify(notificationService, never()).notify(any(UUID.class), any(), anyString(), anyString(), any(), any(UUID.class));
+        verify(notificationService, never()).bookingReminder(any(UUID.class), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 }

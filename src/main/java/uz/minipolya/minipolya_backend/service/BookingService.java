@@ -544,15 +544,14 @@ public class BookingService {
         // player keeps nothing.
         boolean refundable = cancellationPolicy.refundableNow(booking);
         String oldStatus = booking.getStatus();
+        long paidBeforeCancel = booking.getPaidAmount() == null ? 0L : booking.getPaidAmount();
 
         applyCancellation(booking, "cancelled_by_user", reason);
         long refundAmount = refundable
                 ? paymentService.refundAllCardPayments(booking.getId(), reason)
                 : 0L;
 
-        safeNotify(() -> notificationService.notify(userId, Notification.Type.BOOKING_CANCELLED,
-                "Бронь отменена", "Вы отменили бронь в «" + booking.getStadium().getName() + "».",
-                Notification.ReferenceType.BOOKING, booking.getId()));
+        safeNotify(() -> notificationService.bookingCancelledByUser(booking, refundAmount, paidBeforeCancel));
         // The money itself is recorded by the REFUND_CREATED entries; this says whether any was due.
         auditService.record(AuditEntry.player(userId, AuditAction.BOOKING_CANCELLED_BY_USER)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))
@@ -586,14 +585,7 @@ public class BookingService {
                 ? refundedByGame
                 : paymentService.refundAllCardPayments(booking.getId(), reason);
 
-        if (booking.getUser() != null) {
-            UUID uid = booking.getUser().getId();
-            safeNotify(() -> notificationService.notify(uid, Notification.Type.BOOKING_CANCELLED,
-                    "Бронь отменена владельцем",
-                    "Владелец отменил вашу бронь в «" + booking.getStadium().getName()
-                            + "». Возврат средств оформлен.",
-                    Notification.ReferenceType.BOOKING, booking.getId()));
-        }
+        safeNotify(() -> notificationService.bookingCancelledByOwner(booking, refundAmount));
         auditService.record(AuditEntry.owner(ownerId, AuditAction.BOOKING_CANCELLED_BY_OWNER)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))
                 .change("status", oldStatus, booking.getStatus())

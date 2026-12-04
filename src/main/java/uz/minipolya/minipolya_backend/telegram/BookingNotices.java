@@ -1,0 +1,315 @@
+package uz.minipolya.minipolya_backend.telegram;
+
+import org.springframework.stereotype.Component;
+import uz.minipolya.minipolya_backend.config.AppProperties;
+import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.entity.Stadium;
+import uz.minipolya.minipolya_backend.entity.StadiumPhoto;
+import uz.minipolya.minipolya_backend.service.BookingResponseFactory;
+import uz.minipolya.minipolya_backend.service.CardPricing;
+import uz.minipolya.minipolya_backend.service.StadiumPhotoStorage;
+import uz.minipolya.minipolya_backend.util.CancellationPolicy;
+
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+
+/**
+ * The bot's messages about a booking, in the user's language (texts in {@code bot_*.properties},
+ * keys {@code notice.*}): what was booked, when, the money, and buttons that open the right page
+ * of the Mini App ({@code startapp=booking_<id>} …) or the map.
+ *
+ * <p>Every figure is read from the booking now, in the caller's transaction, and the result is
+ * a function of the language only — {@code NotificationService} picks the user's language and
+ * saves and sends it in its own transaction, where the booking's lazy parts are out of reach.
+ * Nothing here computes money: the amounts are the ones every booking view shows.
+ */
+@Component
+public class BookingNotices {
+
+    private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+
+    private final BotTexts texts;
+    private final CardPricing cardPricing;
+    private final CancellationPolicy cancellationPolicy;
+    private final StadiumPhotoStorage photoStorage;
+    private final AppProperties appProperties;
+
+    public BookingNotices(BotTexts texts, CardPricing cardPricing, CancellationPolicy cancellationPolicy,
+                          StadiumPhotoStorage photoStorage, AppProperties appProperties) {
+        this.texts = texts;
+        this.cardPricing = cardPricing;
+        this.cancellationPolicy = cancellationPolicy;
+        this.photoStorage = photoStorage;
+        this.appProperties = appProperties;
+    }
+
+    /** A message ready to save and send: its title, its HTML body, buttons, and a photo when it has one. */
+    public record Notice(String title, String html, Object replyMarkup, Path photo) {
+
+        /** The body without HTML tags, for the in-app list. */
+        public String plainText() {
+            return html.replaceAll("<[^>]+>", "")
+                    .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        }
+    }
+
+    /** "Bron tasdiqlandi!": the stadium's photo, when, paid and left, the free-cancellation deadline. */
+    public Function<String, Notice> confirmed(Booking booking) {
+        Facts f = facts(booking);
+        long remaining = BookingResponseFactory.remainingAmount(booking, cardPricing);
+        long paid = Math.max(0, cardPricing.playerPrice(booking) - remaining);
+        OffsetDateTime deadline = cancellationPolicy.deadline(booking);
+        boolean deadlineAhead = deadline.isAfter(OffsetDateTime.now(ZoneOffset.UTC));
+        Path photo = firstPhoto(booking.getStadium());
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.confirmed.title")).append("\n\n");
+            appendPlace(body, lang, f);
+            body.append('\n');
+            if (paid > 0) {
+                body.append(texts.get(lang, "notice.paid", "amount", money(lang, paid))).append('\n');
+            }
+            if (remaining > 0) {
+                body.append(texts.get(lang, "notice.remaining", "amount", money(lang, remaining))).append('\n');
+            }
+            if (deadlineAhead) {
+                body.append('\n').append(texts.get(lang, "notice.free_cancel_until",
+                        "when", dateTime(lang, deadline)));
+            }
+            return new Notice(texts.get(lang, "notice.confirmed.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.booking", "booking_" + f.bookingId),
+                            mapButton(lang, f))), photo);
+        };
+    }
+
+    /**
+     * The reminder before the game. The booker also sees what is left to pay; a player of a
+     * game on that booking does not — that money is not theirs.
+     */
+    public Function<String, Notice> reminder(Booking booking, boolean booker) {
+        Facts f = facts(booking);
+        long remaining = booker ? BookingResponseFactory.remainingAmount(booking, cardPricing) : 0L;
+        String page = booking.getGameId() != null && !booker
+                ? "game_" + booking.getGameId()
+                : "booking_" + f.bookingId;
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.reminder.title", "time", f.startTime)).append("\n\n");
+            appendPlace(body, lang, f);
+            if (remaining > 0) {
+                body.append('\n').append(texts.get(lang, "notice.remaining_on_site",
+                        "amount", money(lang, remaining)));
+            }
+            return new Notice(texts.get(lang, "notice.reminder.name"), body.toString().trim(),
+                    buttons(row(mapButton(lang, f), openButton(lang, "notice.button.booking_short", page))),
+                    null);
+        };
+    }
+
+    /**
+     * The player cancelled. {@code refund} is what was actually given back (0 past the
+     * deadline); {@code paidBefore} is what they had paid, to tell "nothing to give back" from
+     * "too late for a refund".
+     */
+    public Function<String, Notice> cancelledByUser(Booking booking, long refund, long paidBefore) {
+        Facts f = facts(booking);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.cancelled.title")).append("\n\n");
+            appendPlace(body, lang, f);
+            if (refund > 0) {
+                body.append('\n').append(texts.get(lang, "notice.refund", "amount", money(lang, refund)));
+            } else if (paidBefore > 0) {
+                body.append('\n').append(texts.get(lang, "notice.no_refund"));
+            }
+            return new Notice(texts.get(lang, "notice.cancelled.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.other_time", "stadium_" + f.stadiumId))), null);
+        };
+    }
+
+    /** The owner cancelled: never the player's fault, so it says sorry and that everything comes back. */
+    public Function<String, Notice> cancelledByOwner(Booking booking, long refund) {
+        Facts f = facts(booking);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.owner_cancelled.title")).append("\n")
+                    .append(texts.get(lang, "notice.owner_cancelled.text", "stadium", f.stadiumHtml))
+                    .append("\n\n");
+            appendPlace(body, lang, f);
+            if (refund > 0) {
+                body.append('\n').append(texts.get(lang, "notice.refund_full", "amount", money(lang, refund)));
+            }
+            return new Notice(texts.get(lang, "notice.owner_cancelled.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.other_pitch", null))), null);
+        };
+    }
+
+    /** The hold lapsed and someone else took the hour before the payment arrived: the money goes back. */
+    public Function<String, Notice> slotTaken(Booking booking, long refund) {
+        Facts f = facts(booking);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.slot_taken.title")).append("\n")
+                    .append(texts.get(lang, "notice.slot_taken.text")).append("\n\n");
+            appendPlace(body, lang, f);
+            if (refund > 0) {
+                body.append('\n').append(texts.get(lang, "notice.refund", "amount", money(lang, refund)));
+            }
+            return new Notice(texts.get(lang, "notice.slot_taken.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.other_time", "stadium_" + f.stadiumId))), null);
+        };
+    }
+
+    /** The booking was never paid and its hold ran out. */
+    public Function<String, Notice> expired(Booking booking) {
+        Facts f = facts(booking);
+        return lang -> {
+            StringBuilder body = new StringBuilder();
+            body.append(texts.get(lang, "notice.expired.title")).append("\n")
+                    .append(texts.get(lang, "notice.expired.text")).append("\n\n");
+            appendPlace(body, lang, f);
+            return new Notice(texts.get(lang, "notice.expired.name"), body.toString().trim(),
+                    buttons(row(openButton(lang, "notice.button.book_again", "stadium_" + f.stadiumId))), null);
+        };
+    }
+
+    /** A recurring booking: this week's booking was made and waits for payment, or its hour was taken. */
+    public Function<String, Notice> series(String stadiumName, LocalDate date, boolean created, UUID stadiumId) {
+        String stadium = TelegramHtml.escape(stadiumName);
+        return lang -> {
+            String key = created ? "notice.series.created" : "notice.series.taken";
+            String body = texts.get(lang, key + ".title") + "\n\n"
+                    + texts.get(lang, key + ".text", "stadium", stadium, "date", date(lang, date));
+            Object markup = created
+                    ? buttons(row(openButton(lang, "notice.button.pay", null)))
+                    : buttons(row(openButton(lang, "notice.button.other_time", "stadium_" + stadiumId)));
+            return new Notice(texts.get(lang, key + ".name"), body, markup, null);
+        };
+    }
+
+    // ---- The parts ----
+
+    /** What every message repeats: the stadium (and district), then the day and the hours. */
+    private void appendPlace(StringBuilder body, String lang, Facts f) {
+        body.append("🏟 <b>").append(f.stadiumHtml).append("</b>");
+        if (f.districtHtml != null) {
+            body.append(" · ").append(f.districtHtml);
+        }
+        body.append('\n')
+                .append("📅 ").append(date(lang, f.startsAt.toLocalDate()))
+                .append(" · ").append(f.startTime).append('–').append(f.endTime)
+                .append('\n');
+    }
+
+    private record Facts(UUID bookingId, UUID stadiumId, String stadiumHtml, String districtHtml,
+                         ZonedDateTime startsAt, String startTime, String endTime,
+                         Double latitude, Double longitude) {
+    }
+
+    private static Facts facts(Booking booking) {
+        Stadium stadium = booking.getStadium();
+        ZonedDateTime start = booking.getStartsAt().atZoneSameInstant(TASHKENT);
+        ZonedDateTime end = booking.getEndsAt() != null
+                ? booking.getEndsAt().atZoneSameInstant(TASHKENT)
+                : start.plusHours(1);
+        String district = stadium.getDistrict() == null || stadium.getDistrict().isBlank()
+                ? null : TelegramHtml.escape(stadium.getDistrict());
+        return new Facts(booking.getId(), stadium.getId(), TelegramHtml.escape(stadium.getName()), district,
+                start, start.format(TIME), end.format(TIME),
+                stadium.getLatitude() == null ? null : stadium.getLatitude().doubleValue(),
+                stadium.getLongitude() == null ? null : stadium.getLongitude().doubleValue());
+    }
+
+    /** The stadium's first photo as a file on disk, or null (no photo, or not stored here). */
+    private Path firstPhoto(Stadium stadium) {
+        try {
+            return stadium.getPhotos().stream()
+                    .min(Comparator.comparingInt(StadiumPhoto::getPosition))
+                    .map(StadiumPhoto::getUrl)
+                    .filter(url -> url != null && url.startsWith(StadiumPhotoStorage.URL_PREFIX))
+                    .flatMap(url -> photoStorage.find(stadium.getId(),
+                            url.substring(url.lastIndexOf('/') + 1)))
+                    .map(StadiumPhotoStorage.StoredFile::path)
+                    .orElse(null);
+        } catch (RuntimeException ex) {
+            return null; // the photo is a nicety: never lose the message over it
+        }
+    }
+
+    /** "155 000 soʻm" — tiyin to whole soʻm, grouped by thousands. */
+    String money(String lang, long tiyin) {
+        String digits = Long.toString(Math.round(tiyin / 100.0));
+        StringBuilder grouped = new StringBuilder();
+        for (int i = 0; i < digits.length(); i++) {
+            if (i > 0 && (digits.length() - i) % 3 == 0) {
+                grouped.append(' ');
+            }
+            grouped.append(digits.charAt(i));
+        }
+        return texts.get(lang, "notice.money", "amount", grouped.toString());
+    }
+
+    /** "Payshanba, 4-dekabr" in the user's language (names from the bundle; Monday first). */
+    String date(String lang, LocalDate date) {
+        String[] weekdays = texts.get(lang, "notice.weekdays").split(",");
+        String[] months = texts.get(lang, "notice.months").split(",");
+        return texts.get(lang, "notice.date",
+                "weekday", weekdays[date.getDayOfWeek().getValue() - 1].trim(),
+                "day", Integer.toString(date.getDayOfMonth()),
+                "month", months[date.getMonthValue() - 1].trim());
+    }
+
+    private String dateTime(String lang, OffsetDateTime instant) {
+        ZonedDateTime local = instant.atZoneSameInstant(TASHKENT);
+        return texts.get(lang, "notice.date_time", "date", date(lang, local.toLocalDate()),
+                "time", local.format(TIME));
+    }
+
+    /** A button opening the Mini App on {@code startParam}'s page; none when MINIAPP_URL is unusable. */
+    private Map<String, Object> openButton(String lang, String textKey, String startParam) {
+        String base = appProperties.getBot().getMiniappUrl();
+        if (!MiniAppUrl.usable(base)) {
+            return null;
+        }
+        base = base.trim();
+        String url = startParam == null ? base
+                : base + (base.contains("?") ? "&" : "?") + "startapp=" + startParam;
+        return TelegramKeyboards.webAppButton(texts.get(lang, textKey), url);
+    }
+
+    /** "Yoʻl": the pitch in Yandex Maps, the same link the Mini App's location card opens. */
+    private Map<String, Object> mapButton(String lang, Facts f) {
+        if (f.latitude == null || f.longitude == null) {
+            return null;
+        }
+        return TelegramKeyboards.urlButton(texts.get(lang, "notice.button.map"),
+                "https://yandex.uz/maps/?pt=" + f.longitude + "," + f.latitude + "&z=17&l=map");
+    }
+
+    @SafeVarargs
+    private static List<Map<String, Object>> row(Map<String, Object>... buttons) {
+        List<Map<String, Object>> row = new ArrayList<>();
+        for (Map<String, Object> button : buttons) {
+            if (button != null) {
+                row.add(button);
+            }
+        }
+        return row;
+    }
+
+    private static Object buttons(List<Map<String, Object>> row) {
+        return row.isEmpty() ? null : TelegramKeyboards.inlineRows(List.of(row));
+    }
+}

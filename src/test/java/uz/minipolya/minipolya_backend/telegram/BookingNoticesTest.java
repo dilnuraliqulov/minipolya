@@ -1,0 +1,127 @@
+package uz.minipolya.minipolya_backend.telegram;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import uz.minipolya.minipolya_backend.config.AppProperties;
+import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.entity.Stadium;
+import uz.minipolya.minipolya_backend.entity.User;
+import uz.minipolya.minipolya_backend.service.CardPricing;
+import uz.minipolya.minipolya_backend.service.StadiumPhotoStorage;
+import uz.minipolya.minipolya_backend.telegram.BookingNotices.Notice;
+import uz.minipolya.minipolya_backend.util.CancellationPolicy;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class BookingNoticesTest {
+
+    private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
+    private static final UUID BOOKING_ID = UUID.fromString("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+    private static final UUID STADIUM_ID = UUID.fromString("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c");
+    /** A Thursday, far enough ahead that the free-cancellation deadline is still to come. */
+    private static final LocalDate DAY = LocalDate.of(2030, 12, 5);
+
+    private BookingNotices notices;
+
+    @BeforeEach
+    void setUp() {
+        AppProperties properties = new AppProperties();
+        properties.getBot().setMiniappUrl("https://app.test");
+        notices = new BookingNotices(new BotTexts(), CardPricing.withDefaults(), new CancellationPolicy(),
+                mock(StadiumPhotoStorage.class), properties);
+    }
+
+    private static Booking booking(int hour) {
+        OffsetDateTime start = DAY.atTime(hour % 24, 0).atZone(TASHKENT).toOffsetDateTime();
+        Stadium stadium = Stadium.builder().id(STADIUM_ID).name("Arena <Sport> & Co").district("Yunusobod")
+                .latitude(new BigDecimal("41.3601")).longitude(new BigDecimal("69.2850"))
+                .cancellationHours(24).build();
+        return Booking.builder().id(BOOKING_ID).status("confirmed").stadium(stadium)
+                .user(User.builder().id(UUID.randomUUID()).name("Player").build())
+                .startsAt(start).endsAt(start.plusHours(1))
+                .price(15_000_000L).serviceFee(500_000L).cardPrice(15_500_000L).paidAmount(5_000_000L)
+                .build();
+    }
+
+    @Test
+    void theConfirmationSaysWhereWhenAndTheMoneyInTheUsersLanguage() {
+        Notice uz = notices.confirmed(booking(20)).apply("uz");
+
+        assertThat(uz.title()).isEqualTo("Bron tasdiqlandi");
+        assertThat(uz.html())
+                .startsWith("✅ <b>Bron tasdiqlandi!</b>")
+                .contains("🏟 <b>Arena &lt;Sport&gt; &amp; Co</b> · Yunusobod")
+                .contains("📅 Payshanba, 5-dekabr · 20:00–21:00")
+                .contains("💳 Toʻlandi:")
+                .contains("💵 Qolgan:")
+                .contains("gacha bepul bekor qilishingiz mumkin");
+        assertThat(uz.replyMarkup().toString())
+                .contains("https://app.test?startapp=booking_" + BOOKING_ID)
+                .contains("https://yandex.uz/maps/?pt=69.285,41.3601&z=17&l=map");
+
+        Notice ru = notices.confirmed(booking(20)).apply("ru");
+        assertThat(ru.html()).startsWith("✅ <b>Бронь подтверждена!</b>").contains("четверг, 5 декабря");
+        assertThat(notices.confirmed(booking(20)).apply("en").html()).contains("Thursday, 5 December");
+    }
+
+    @Test
+    void theInAppCopyIsPlainText() {
+        Notice notice = notices.confirmed(booking(20)).apply("uz");
+        assertThat(notice.plainText()).doesNotContain("<b>").contains("Arena <Sport> & Co");
+    }
+
+    @Test
+    void moneyIsWholeSomGroupedByThousands() {
+        assertThat(notices.money("uz", 15_500_000L)).isEqualTo("155 000 soʻm");
+        assertThat(notices.money("ru", 5_000_000L)).isEqualTo("50 000 сум");
+    }
+
+    @Test
+    void theReminderNamesTheTashkentClockTime() {
+        Notice booker = notices.reminder(booking(1), true).apply("uz");
+        assertThat(booker.html()).startsWith("⏰ <b>Bugun 01:00 da oʻyin!</b>").contains("Qolgan toʻlov");
+
+        Notice player = notices.reminder(booking(1), false).apply("uz");
+        assertThat(player.html()).doesNotContain("Qolgan");
+    }
+
+    @Test
+    void aCancellationSaysWhatComesBack() {
+        assertThat(notices.cancelledByUser(booking(20), 5_000_000L, 5_000_000L).apply("uz").html())
+                .contains("💸 <b>50 000 soʻm</b> kartangizga qaytariladi");
+        assertThat(notices.cancelledByUser(booking(20), 0L, 5_000_000L).apply("uz").html())
+                .contains("toʻlov qaytarilmaydi");
+        assertThat(notices.cancelledByUser(booking(20), 0L, 0L).apply("uz").html())
+                .doesNotContain("qaytari");
+        assertThat(notices.cancelledByUser(booking(20), 0L, 0L).apply("uz").replyMarkup().toString())
+                .contains("startapp=stadium_" + STADIUM_ID);
+    }
+
+    @Test
+    void theOwnerCancellingSaysSorry() {
+        Notice notice = notices.cancelledByOwner(booking(20), 15_500_000L).apply("uz");
+        assertThat(notice.html())
+                .startsWith("😔 <b>Kechirasiz, bron bekor qilindi</b>")
+                .contains("Arena &lt;Sport&gt; &amp; Co egasi bu bronni bekor qildi.")
+                .contains("Toʻliq qaytariladi: <b>155 000 soʻm</b>");
+    }
+
+    @Test
+    void noOpenButtonWithoutAUsableMiniAppUrl() {
+        AppProperties properties = new AppProperties();
+        properties.getBot().setMiniappUrl("http://not-https.test");
+        BookingNotices plain = new BookingNotices(new BotTexts(), CardPricing.withDefaults(),
+                new CancellationPolicy(), mock(StadiumPhotoStorage.class), properties);
+        Booking noMap = booking(20);
+        noMap.getStadium().setLatitude(null);
+
+        assertThat(plain.confirmed(noMap).apply("uz").replyMarkup()).isNull();
+    }
+}
