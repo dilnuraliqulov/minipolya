@@ -176,7 +176,8 @@ class BotStartTest {
     }
 
     @Test
-    void anyOtherOrNoTelegramLanguageGetsUzbekWhateverTheSavedLanguage() {
+    void neverChosenAnyOtherOrNoTelegramLanguageGetsUzbek() {
+        // A saved value the user never chose themselves does not count.
         user.setLanguage("ru");
 
         flow.onMessage(BotFixture.message(TG, "Ali", "/start", "de"));
@@ -190,6 +191,26 @@ class BotStartTest {
     void theSharePhoneRequestIsInTheTelegramAppsLanguageToo() {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone", "ru"));
         assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
+    }
+
+    @Test
+    void aLanguageTheUserChoseBeatsTheTelegramApps() {
+        user.setLanguage("ru");
+        user.setLanguageChosenAt(java.time.OffsetDateTime.now());
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "en"));
+        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Ali!</b>");
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone", "en"));
+        assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
+    }
+
+    @Test
+    void choosingUzbekCountsTooAndIsKeptOverARussianTelegram() {
+        user.setLanguage("uz");
+        user.setLanguageChosenAt(java.time.OffsetDateTime.now());
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "ru"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
     }
 
     @Test

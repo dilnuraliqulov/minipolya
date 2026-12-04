@@ -71,6 +71,11 @@ public class UserService {
         String languageBefore = user.getLanguage();
 
         userMapper.updateUserFromRequest(request, user);
+        if (request.getLanguage() != null) {
+            // An explicit choice, even of the language already saved: from now on the bot's
+            // /start speaks it rather than the Telegram app's language.
+            user.setLanguageChosenAt(OffsetDateTime.now(clock));
+        }
         if (firstName != null) {
             user.setFirstName(firstName);
         }

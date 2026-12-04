@@ -30,5 +30,6 @@ public interface UserMapper {
     @Mapping(target = "lastName", ignore = true)
     @Mapping(target = "phone", ignore = true)
     @Mapping(target = "phoneVerifiedAt", ignore = true)
+    @Mapping(target = "languageChosenAt", ignore = true)
     void updateUserFromRequest(UpdateUserRequest request, @MappingTarget User user);
 }

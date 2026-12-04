@@ -70,8 +70,7 @@ public class TelegramBotFlow {
         String text = message.path("text").asString("").trim();
         String command = command(text);
         if ("start".equals(command)) {
-            // /start speaks the language of the user's Telegram app (uz by default), not the saved one.
-            start(chatId, user, from, telegramLanguage(from), argument(text));
+            start(chatId, user, from, startLanguage(user, from), argument(text));
         } else if ("help".equals(command)) {
             bot.send(chatId, texts.get(language, "help") + supportLine(language), openButton(language, null));
         } else if ("language".equals(command)) {
@@ -252,6 +251,15 @@ public class TelegramBotFlow {
     private static String textOrNull(JsonNode node, String field) {
         String value = node.path(field).asString("");
         return value.isEmpty() ? null : value;
+    }
+
+    /**
+     * The language of /start and /start share_phone: the saved one when the user chose it
+     * themselves (/language, or Til in the Mini App); otherwise — a brand-new user, or one who
+     * never chose — the Telegram app's language_code.
+     */
+    static String startLanguage(User user, JsonNode from) {
+        return user.getLanguageChosenAt() != null ? BotTexts.language(user.getLanguage()) : telegramLanguage(from);
     }
 
     /**

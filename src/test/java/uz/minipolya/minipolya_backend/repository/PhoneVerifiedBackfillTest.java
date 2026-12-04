@@ -96,4 +96,29 @@ class PhoneVerifiedBackfillTest {
         assertThat(jdbc.queryForObject("SELECT phone FROM users WHERE id = ?", String.class, typed.getId()))
                 .isNotNull();
     }
+
+    @Test
+    void changeset060MarksALanguageAsChosenWhenItIsNotTheDefaultOrWasChangedOnRecord() throws Exception {
+        User russian = data.user("Saved ru");
+        users.flush();
+        jdbc.update("UPDATE users SET language = 'ru', language_chosen_at = NULL WHERE id = ?", russian.getId());
+        User switchedBackToUz = data.user("Changed, back to uz");
+        audit(switchedBackToUz, "PROFILE_UPDATED",
+                "[{\"field\":\"language\",\"oldValue\":\"ru\",\"newValue\":\"uz\"}]", Instant.now());
+        User neverChose = data.user("Default uz, never chose");
+        audit(neverChose, "PROFILE_UPDATED",
+                "[{\"field\":\"firstName\",\"oldValue\":null,\"newValue\":\"Ali\"}]", Instant.now());
+        users.flush();
+        jdbc.update("UPDATE users SET language_chosen_at = NULL WHERE id IN (?, ?)",
+                switchedBackToUz.getId(), neverChose.getId());
+
+        String sql = Files.readString(
+                Path.of("src/main/resources/db/changelog/changes/060-language-chosen-at.sql"), StandardCharsets.UTF_8);
+        jdbc.update(sql.substring(sql.indexOf("UPDATE users")).trim().replaceAll(";\\s*$", ""));
+
+        String chosen = "SELECT language_chosen_at IS NOT NULL FROM users WHERE id = ?";
+        assertThat(jdbc.queryForObject(chosen, Boolean.class, russian.getId())).isTrue();
+        assertThat(jdbc.queryForObject(chosen, Boolean.class, switchedBackToUz.getId())).isTrue();
+        assertThat(jdbc.queryForObject(chosen, Boolean.class, neverChose.getId())).isFalse();
+    }
 }

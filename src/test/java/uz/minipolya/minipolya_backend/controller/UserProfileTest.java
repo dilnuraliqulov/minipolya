@@ -71,6 +71,16 @@ class UserProfileTest {
     }
 
     @Test
+    void choosingALanguageInTheAppIsRememberedAsTheUsersOwnChoice() throws Exception {
+        patchMe("{\"firstName\":\"Jasur\"}").andExpect(status().isOk());
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLanguageChosenAt()).isNull();
+
+        // Even the language already saved counts once the user picks it.
+        patchMe("{\"language\":\"uz\"}").andExpect(status().isOk());
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLanguageChosenAt()).isNotNull();
+    }
+
+    @Test
     void theLastNameIsOptionalAndAnEmptyOneClearsIt() throws Exception {
         patchMe("{\"firstName\":\"Jasur\"}")
                 .andExpect(status().isOk())

@@ -17,7 +17,9 @@
 - An owner CANNOT book their own stadium through the player flow (use manual booking instead)
 - 3 languages: uz (default), ru, en — stored in `user.language`. A user created on their
   first Telegram sign-in **always starts in `uz`**, whatever Telegram's `language_code`
-  says; `PATCH /api/users/me` `language` is the only way to change it.
+  says; `PATCH /api/users/me` `language` (or the bot's `/language`) is the only way to
+  change it, and marks it chosen (`users.language_chosen_at`, changeset 060): the bot's
+  /start speaks a chosen language, otherwise the Telegram app's `language_code`.
 - **Profile** (`PATCH /api/users/me`, all optional, non-null applied): `name`,
   `language`, `firstName` (trimmed, 1–60 — "firstName must be between 1 and 60
   characters") and `lastName` (**optional**: trimmed, up to 60; an empty string clears it).

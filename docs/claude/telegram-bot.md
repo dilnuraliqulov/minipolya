@@ -46,15 +46,21 @@ Telegram. A failure is logged and never stops the application.
 
 Every user is found or created by **`AuthService.findOrCreateFromTelegram`** — the one
 place a Telegram user is created, shared with the Mini App sign-in (a new user: name and first
-name from Telegram, language uz; an existing user without a first name gets Telegram's). Every message except /start is in the user's saved `user.language`.
+name from Telegram, language uz; an existing user without a first name gets Telegram's). Every message except /start is in the user's saved `user.language` (see below).
 
 - **Blocked** user: only "Hisobingiz bloklangan." plus the support contact, for any message
   or button.
 - **The bot never insists on the phone.** The Mini App asks for it at the moment an action
   needs it (see `users-and-auth.md`, "The phone").
-- **`/start`** (and `/start share_phone`) speaks the **language of the user's Telegram
-  app**: `from.language_code` cut to its first part (`en-US` → `en`), uz / ru / en, anything
-  else or none → Uzbek. Every other message uses the saved `user.language`.
+- **`/start`** (and `/start share_phone`) speaks the user's **saved language when they chose
+  it themselves** (`users.language_chosen_at`, set by `/language` and by Til in the Mini App —
+  any `PATCH /api/users/me` with `language`, even the one already saved). Otherwise — a
+  brand-new user, or one who never chose — it speaks the **Telegram app's language**:
+  `from.language_code` cut to its first part (`en-US` → `en`), uz / ru / en, anything else or
+  none → Uzbek. Every other message uses the saved `user.language`. Changeset 060 backfills
+  the marker for users whose language is not the default `uz` or who have an audited
+  language change; someone who once picked `uz` without it changing anything left no trace
+  and counts as never having chosen.
 - **`/start`**: one message, phone or not — the banner photo with a short welcome (what
   MiniPolya does) and the inline `web_app` button "⚽ Ilovani ochish" (with the deep link, if
   any). The first name is HTML-escaped.

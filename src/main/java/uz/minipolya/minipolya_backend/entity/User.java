@@ -65,6 +65,14 @@ public class User {
     @Column(nullable = false, length = 8)
     private String language = "uz";
 
+    /**
+     * When the user last chose {@link #language} themselves (/language in the bot, Til in the
+     * Mini App). Null = never chosen, so {@code language} is only the default: the bot's
+     * /start then follows the Telegram app's language_code instead.
+     */
+    @Column(name = "language_chosen_at")
+    private OffsetDateTime languageChosenAt;
+
     @Builder.Default
     @Column(name = "is_owner", nullable = false)
     private boolean isOwner = false;
