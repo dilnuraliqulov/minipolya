@@ -91,8 +91,9 @@ public class BookingNotices {
                         "when", dateTime(lang, deadline)));
             }
             return new Notice(texts.get(lang, "notice.confirmed.name"), body.toString().trim(),
-                    buttons(row(openButton(lang, "notice.button.booking", "booking_" + f.id),
-                            mapButton(lang, f))), photo);
+                    buttons(payRow(lang, remaining, "booking_" + f.id),
+                            row(openButton(lang, "notice.button.booking", "booking_" + f.id), mapButton(lang, f))),
+                    photo);
         };
     }
 
@@ -115,7 +116,8 @@ public class BookingNotices {
                         "amount", money(lang, remaining)));
             }
             return new Notice(texts.get(lang, "notice.reminder.name"), body.toString().trim(),
-                    buttons(row(mapButton(lang, f), openButton(lang, "notice.button.booking_short", page))),
+                    buttons(payRow(lang, remaining, "booking_" + f.id),
+                            row(mapButton(lang, f), openButton(lang, "notice.button.booking_short", page))),
                     null);
         };
     }
@@ -242,7 +244,8 @@ public class BookingNotices {
                 body.append('\n').append(texts.get(lang, "notice.remaining", "amount", money(lang, remaining)));
             }
             return new Notice(texts.get(lang, "notice.team.confirmed.name"), body.toString().trim(),
-                    buttons(row(openButton(lang, "notice.button.game", "game_" + f.id), mapButton(lang, f))),
+                    buttons(payRow(lang, remaining, "game_" + f.id),
+                            row(openButton(lang, "notice.button.game", "game_" + f.id), mapButton(lang, f))),
                     photo);
         };
     }
@@ -418,7 +421,20 @@ public class BookingNotices {
         return row;
     }
 
-    private static Object buttons(List<Map<String, Object>> row) {
-        return row.isEmpty() ? null : TelegramKeyboards.inlineRows(List.of(row));
+    /** "Qolganini toʻlash" on a row of its own, opening the page that takes the rest; none when nothing is owed. */
+    private List<Map<String, Object>> payRow(String lang, long remaining, String page) {
+        return remaining > 0 ? row(openButton(lang, "notice.button.pay_rest", page)) : List.of();
+    }
+
+    /** The keyboard, one row per argument; empty rows are left out, and no rows at all is no keyboard. */
+    @SafeVarargs
+    private static Object buttons(List<Map<String, Object>>... rows) {
+        List<List<Map<String, Object>>> kept = new ArrayList<>();
+        for (List<Map<String, Object>> row : rows) {
+            if (!row.isEmpty()) {
+                kept.add(row);
+            }
+        }
+        return kept.isEmpty() ? null : TelegramKeyboards.inlineRows(kept);
     }
 }

@@ -64,11 +64,13 @@ class BookingNoticesTest {
                 .contains("🏟 <b>Arena &lt;Sport&gt; &amp; Co</b> · Yunusobod")
                 .contains("📅 Payshanba, 5-dekabr · 20:00–21:00")
                 .contains("💳 Toʻlandi:")
-                .contains("💵 Qolgan:")
+                .contains("💵 Qolgan toʻlov:")
+                .contains("Oʻyin kuni maydonda naqd bering yoki hoziroq ilovada toʻlang.")
                 .contains("gacha bepul bekor qilishingiz mumkin");
         assertThat(uz.replyMarkup().toString())
                 .contains("https://app.test?startapp=booking_" + BOOKING_ID)
-                .contains("https://yandex.uz/maps/?pt=69.285,41.3601&z=17&l=map");
+                .contains("https://yandex.uz/maps/?pt=69.285,41.3601&z=17&l=map")
+                .contains("💳 Qolganini toʻlash");
 
         Notice ru = notices.confirmed(booking(20)).apply("ru");
         assertThat(ru.html()).startsWith("✅ <b>Бронь подтверждена!</b>").contains("четверг, 5 декабря");
@@ -90,10 +92,11 @@ class BookingNoticesTest {
     @Test
     void theReminderNamesTheTashkentClockTime() {
         Notice booker = notices.reminder(booking(1), true).apply("uz");
-        assertThat(booker.html()).startsWith("⏰ <b>Bugun 01:00 da oʻyin!</b>").contains("Qolgan toʻlov");
+        assertThat(booker.html()).startsWith("⏰ <b>Bugun 01:00 da oʻyin!</b>").contains("naqd olib keling");
 
         Notice player = notices.reminder(booking(1), false).apply("uz");
-        assertThat(player.html()).doesNotContain("Qolgan");
+        assertThat(player.html()).doesNotContain("olib keling");
+        assertThat(player.replyMarkup().toString()).doesNotContain("Qolganini toʻlash");
     }
 
     @Test
@@ -152,7 +155,8 @@ class BookingNoticesTest {
                 .startsWith("⚔️ <b>Oʻyin tasdiqlandi!</b>")
                 .contains("<b>Fighter</b> vs <b>Yunusobod &lt;United&gt;</b>")
                 .contains("📅 Payshanba, 5-dekabr · 20:00–21:00")
-                .contains("💵 Qolgan: <b>50 000 soʻm</b>");
+                .contains("💵 Qolgan toʻlov: <b>50 000 soʻm</b>");
+        assertThat(notice.replyMarkup().toString()).contains("💳 Qolganini toʻlash");
         assertThat(notice.replyMarkup().toString()).contains("startapp=game_" + GAME_ID);
 
         assertThat(notices.teamConfirmed(game(), team("Fighter", 0L), "X").apply("uz").html())
