@@ -43,6 +43,8 @@ class AuthServiceTest {
 
     @Mock
     private AccountBlockService accountBlockService;
+    @Mock
+    private AuditService auditService;
 
     @InjectMocks
     private AuthService authService;
@@ -68,6 +70,44 @@ class AuthServiceTest {
         verify(userRepository).save(created.capture());
         assertThat(created.getValue().getLanguage()).isEqualTo("uz");
         assertThat(created.getValue().getName()).isEqualTo("Ali Valiyev");
+        // The first name comes from Telegram; the last name stays the user's own to give.
+        assertThat(created.getValue().getFirstName()).isEqualTo("Ali");
+        assertThat(created.getValue().getLastName()).isNull();
+    }
+
+    @Test
+    void anExistingUserWithoutAFirstNameGetsTelegramsOnceAudited() {
+        when(telegramAuthValidator.validate("init")).thenReturn(new TelegramUserData(777L, "  Ali ", null, "ali", "uz"));
+        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").build();
+        when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(existing));
+        when(userRepository.save(existing)).thenReturn(existing);
+
+        authService.authenticateTelegram("init");
+
+        assertThat(existing.getFirstName()).isEqualTo("Ali");
+        verify(userRepository).save(existing);
+        verify(auditService).record(org.mockito.ArgumentMatchers.argThat(entry ->
+                entry.getAction() == uz.minipolya.minipolya_backend.audit.AuditAction.PROFILE_UPDATED));
+    }
+
+    @Test
+    void aFirstNameTheUserSetIsNeverOverwritten() {
+        when(telegramAuthValidator.validate("init")).thenReturn(new TelegramUserData(777L, "Telegram", null, "t", "uz"));
+        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Mine").firstName("Mine").build();
+        when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(existing));
+
+        authService.authenticateTelegram("init");
+
+        assertThat(existing.getFirstName()).isEqualTo("Mine");
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void aTelegramFirstNameIsTrimmedAndCutToSixtyAndABlankOneIsNone() {
+        assertThat(AuthService.telegramFirstName(new TelegramUserData(1L, "x".repeat(70), null, null, null)))
+                .hasSize(60);
+        assertThat(AuthService.telegramFirstName(new TelegramUserData(1L, "   ", null, "u", null))).isNull();
+        assertThat(AuthService.telegramFirstName(new TelegramUserData(1L, null, null, "u", null))).isNull();
     }
 
     @Test
@@ -91,7 +131,7 @@ class AuthServiceTest {
     void reusesExistingUserWithoutSaving() {
         TelegramUserData data = new TelegramUserData(777L, "Ali", null, "ali", "uz");
         when(telegramAuthValidator.validate("init")).thenReturn(data);
-        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").build();
+        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").firstName("Ali").build();
         when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(existing));
         when(jwtProvider.generateToken(existing)).thenReturn("jwt-token");
         when(userMapper.toResponse(existing)).thenReturn(UserResponse.builder().id(USER_ID_5).build());
@@ -106,7 +146,7 @@ class AuthServiceTest {
     void blockedUserCannotSignIn() {
         TelegramUserData data = new TelegramUserData(777L, "Ali", null, "ali", "uz");
         when(telegramAuthValidator.validate("init")).thenReturn(data);
-        User blocked = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").isBlocked(true).build();
+        User blocked = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").firstName("Ali").isBlocked(true).build();
         when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(blocked));
         BlockedAccountResponse why = BlockedAccountResponse.builder().reason("Spam").build();
         when(accountBlockService.details(USER_ID_5)).thenReturn(why);
@@ -126,7 +166,7 @@ class AuthServiceTest {
     void unblockedUserCanSignInAgain() {
         TelegramUserData data = new TelegramUserData(777L, "Ali", null, "ali", "uz");
         when(telegramAuthValidator.validate("init")).thenReturn(data);
-        User user = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").isBlocked(false).build();
+        User user = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").firstName("Ali").isBlocked(false).build();
         when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(user));
         when(jwtProvider.generateToken(user)).thenReturn("jwt-token");
         when(userMapper.toResponse(user)).thenReturn(UserResponse.builder().id(USER_ID_5).build());

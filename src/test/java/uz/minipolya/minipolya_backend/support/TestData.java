@@ -58,7 +58,14 @@ public class TestData {
 
     public User user(String name) {
         long n = SEQUENCE.incrementAndGet();
-        return users.save(User.builder().name(name).phone(String.format("99890%07d", n % 10_000_000)).build());
+        return users.save(User.builder().name(name).phone(String.format("99890%07d", n % 10_000_000))
+                .phoneVerifiedAt(java.time.OffsetDateTime.now()).build());
+    }
+
+    /** A user who signed in but never shared their phone: booking and team games need it. */
+    public User userWithoutPhone(String name) {
+        long n = SEQUENCE.incrementAndGet();
+        return users.save(User.builder().name(name).telegramId(770_000_000L + n).build());
     }
 
     public User admin(String name) {

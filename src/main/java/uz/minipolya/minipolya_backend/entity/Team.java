@@ -67,6 +67,11 @@ public class Team {
     @Column(name = "invite_code", length = 32, unique = true)
     private String inviteCode;
 
+    /** Members, not only the leader, may see and share the invite link (changeset 061). */
+    @Builder.Default
+    @Column(name = "members_can_invite", nullable = false)
+    private boolean membersCanInvite = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

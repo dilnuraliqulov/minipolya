@@ -19,7 +19,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** /start: with and without a phone, a deep link, a blocked user. Telegram API mocked. */
+/** /start: never a forced phone request; share_phone; a deep link; a blocked user. Telegram API mocked. */
 class BotStartTest {
 
     private static final long TG = 5001L;
@@ -44,6 +44,10 @@ class BotStartTest {
         when(authService.findOrCreateFromTelegram(any(TelegramUserData.class))).thenReturn(user);
         flow = bot.flow(authService, mock(UserService.class));
     }
+
+    private static final String WELCOME_UZ = "<b>Assalomu alaykum, Ali!</b> 👋\n\n"
+            + "<b>MiniPolya</b> — Toshkentdagi mini-futbol maydonlarini bir necha soniyada band qiling. "
+            + "Boʻsh vaqtni tanlang, karta bilan toʻlang, jamoangizga raqib toping.";
 
     @Test
     void withoutAPhoneTheBannerIsTheOnlyMessageAndDoesNotAskForIt() {
@@ -82,10 +86,11 @@ class BotStartTest {
     }
 
     @Test
-    void withoutAPhoneADeepLinkIsOnTheBannerButton() {
+    void aDeepLinkIsOnTheBannerButton() {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start game_42"));
 
-        assertThat(bot.sent().getFirst().webAppUrl()).isEqualTo(BotFixture.MINIAPP + "?startapp=game_42");
+        assertThat(bot.sent()).hasSize(1);
+        assertThat(bot.last().webAppUrl()).isEqualTo(BotFixture.MINIAPP + "?startapp=game_42");
     }
 
     @Test
@@ -167,10 +172,29 @@ class BotStartTest {
     }
 
     @Test
-    void theUsersSavedLanguageIsUsed() {
+    void theWelcomeSpeaksTheTelegramAppsLanguage() {
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "ru"));
+        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Ali!</b>");
+        assertThat(bot.last().markup().toString()).contains("⚽ Открыть приложение");
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "en-US"));
+        assertThat(bot.last().text()).startsWith("<b>Hello, Ali!</b>");
+
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "uz"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+    }
+
+    @Test
+    void neverChosenAnyOtherOrNoTelegramLanguageGetsUzbek() {
+        // A saved value the user never chose themselves does not count.
         user.setLanguage("ru");
 
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "de"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+    }
 
         assertThat(bot.sent().getFirst().text()).startsWith("Здравствуйте! 👋");
         assertThat(bot.last().markup().toString()).contains("⚽ Открыть MiniPolya", "🏟 Добавить стадион");

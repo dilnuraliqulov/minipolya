@@ -4,6 +4,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import uz.minipolya.minipolya_backend.audit.AuditAction;
+import uz.minipolya.minipolya_backend.audit.AuditEntityType;
+import uz.minipolya.minipolya_backend.audit.AuditEntry;
+import uz.minipolya.minipolya_backend.audit.AuditLabels;
 import uz.minipolya.minipolya_backend.config.JwtProvider;
 import uz.minipolya.minipolya_backend.dto.response.AuthResponse;
 import uz.minipolya.minipolya_backend.entity.User;
@@ -25,12 +29,14 @@ public class AuthService {
 
     /** Every new user starts in Uzbek, whatever Telegram's language is; they change it themselves. */
     static final String DEFAULT_LANGUAGE = "uz";
+    private static final int FIRST_NAME_MAX = 60;
 
     private final TelegramAuthValidator telegramAuthValidator;
     private final UserRepository userRepository;
     private final UserMapper userMapper;
     private final JwtProvider jwtProvider;
     private final AccountBlockService accountBlockService;
+    private final AuditService auditService;
 
     @Transactional
     public AuthResponse authenticateTelegram(String initData) {
@@ -66,13 +72,42 @@ public class AuthService {
     @Transactional
     public User findOrCreateFromTelegram(TelegramUserData data) {
         return userRepository.findByTelegramId(data.telegramId())
+                .map(user -> fillFirstName(user, data))
                 .orElseGet(() -> createFromTelegram(data));
+    }
+
+    /**
+     * The first name, when the user has none yet, from Telegram's {@code first_name} — so a
+     * user Telegram knows the name of never sees "Profilingizni toʻldiring". A first name the
+     * user set is never overwritten; the last name is never taken (it is optional).
+     */
+    private User fillFirstName(User user, TelegramUserData data) {
+        String first = telegramFirstName(data);
+        if (first == null || (user.getFirstName() != null && !user.getFirstName().isBlank())) {
+            return user;
+        }
+        user.setFirstName(first);
+        User saved = userRepository.save(user);
+        auditService.record(AuditEntry.player(saved.getId(), AuditAction.PROFILE_UPDATED)
+                .entity(AuditEntityType.USER, saved.getId(), AuditLabels.user(saved))
+                .change("firstName", null, first));
+        return saved;
+    }
+
+    /** Telegram's first_name, trimmed and cut to the column's 60 characters; null when blank. */
+    static String telegramFirstName(TelegramUserData data) {
+        String first = data.firstName() == null ? "" : data.firstName().trim();
+        if (first.isEmpty()) {
+            return null;
+        }
+        return first.length() <= FIRST_NAME_MAX ? first : first.substring(0, FIRST_NAME_MAX).trim();
     }
 
     private User createFromTelegram(TelegramUserData data) {
         User user = User.builder()
                 .telegramId(data.telegramId())
                 .name(data.displayName())
+                .firstName(telegramFirstName(data))
                 .language(DEFAULT_LANGUAGE)
                 .build();
         User saved = userRepository.save(user);

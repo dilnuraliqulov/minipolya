@@ -56,6 +56,8 @@ public class TelegramUpdateHandler {
                     // edited messages, my_chat_member, ...: nothing to do
                 }
             }
+        } catch (uz.minipolya.minipolya_backend.exception.InviteRateLimitedException ex) {
+            log.info("[telegram] update_id={} user={}: invite attempts rate-limited", updateId, userId);
         } catch (TelegramApiException ex) {
             log.warn("[telegram] update_id={} type={} user={}: {}", updateId, type, userId, ex.getMessage());
         } catch (RuntimeException ex) {

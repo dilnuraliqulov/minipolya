@@ -68,9 +68,17 @@ public enum AuditAction {
     GAME_REMAINDER_PAID,
     /** Changeset 054: the team's leader changed how seriously the team plays. */
     TEAM_LEVEL_CHANGED,
+    /** The leader renewed the team's invite link; the old one stopped working (never the code). */
+    TEAM_INVITE_REGENERATED,
+    /** The leader let members share the invite link, or stopped them. */
+    TEAM_INVITE_SHARING_CHANGED,
+    /** A player joined a team through its invite link (never the code). */
+    TEAM_JOINED_BY_INVITE,
     PROFILE_UPDATED,
     /** The user shared their own Telegram contact with the bot; the number itself is never logged. */
     PHONE_SHARED_VIA_BOT,
+    /** The same, from the Mini App's requestContact (Telegram-signed); never the number. */
+    PHONE_SHARED_IN_MINIAPP,
 
     // ---- System ----
     BOOKING_CONFIRMED,

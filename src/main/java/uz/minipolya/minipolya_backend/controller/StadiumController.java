@@ -18,6 +18,7 @@ import uz.minipolya.minipolya_backend.dto.response.AvailabilityResponse;
 import uz.minipolya.minipolya_backend.dto.response.PageResponse;
 import uz.minipolya.minipolya_backend.dto.response.StadiumDetailResponse;
 import uz.minipolya.minipolya_backend.dto.response.StadiumResponse;
+import uz.minipolya.minipolya_backend.service.PhoneGate;
 import uz.minipolya.minipolya_backend.service.AvailabilityService;
 import uz.minipolya.minipolya_backend.service.StadiumService;
 
@@ -31,6 +32,7 @@ public class StadiumController {
 
     private final StadiumService stadiumService;
     private final AvailabilityService availabilityService;
+    private final PhoneGate phoneGate;
 
     // ---- Public (players) ----
 
@@ -66,6 +68,7 @@ public class StadiumController {
     @PostMapping("/api/owner/stadiums")
     public ApiResponse<StadiumDetailResponse> create(@AuthenticationPrincipal UUID ownerId,
                                                      @Valid @RequestBody CreateStadiumRequest request) {
+        phoneGate.require(ownerId);   // owner registration: the first stadium makes them an owner
         return ApiResponse.ok(stadiumService.create(ownerId, request), "Stadium submitted for review");
     }
 

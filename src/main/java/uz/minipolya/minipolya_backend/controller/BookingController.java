@@ -20,6 +20,7 @@ import uz.minipolya.minipolya_backend.dto.response.BookingResponse;
 import uz.minipolya.minipolya_backend.dto.response.ManualBookingPriceResponse;
 import uz.minipolya.minipolya_backend.dto.response.PageResponse;
 import uz.minipolya.minipolya_backend.entity.Booking;
+import uz.minipolya.minipolya_backend.service.PhoneGate;
 import uz.minipolya.minipolya_backend.service.BookingService;
 import uz.minipolya.minipolya_backend.service.PaymentSettler;
 
@@ -33,6 +34,7 @@ public class BookingController {
 
     private final BookingService bookingService;
     private final PaymentSettler paymentSettler;
+    private final PhoneGate phoneGate;
 
     /**
      * Creates the booking and charges the chosen card. The booking survives a
@@ -43,6 +45,7 @@ public class BookingController {
     @PostMapping("/api/bookings")
     public ApiResponse<BookingResponse> create(@AuthenticationPrincipal UUID userId,
                                                @Valid @RequestBody CreateBookingRequest request) {
+        phoneGate.require(userId);
         BookingResponse booking = settled(userId, bookingService.createBooking(userId, request));
         return ApiResponse.ok(booking, paymentMessage(booking));
     }

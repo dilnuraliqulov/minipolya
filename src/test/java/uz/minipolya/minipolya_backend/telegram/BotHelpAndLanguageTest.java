@@ -95,6 +95,19 @@ class BotHelpAndLanguageTest {
     }
 
     @Test
+    void aBrandNewUserIsWelcomedInTheirTelegramLanguageWithoutChoosingIt() {
+        flow.onMessage(BotFixture.message(tg, "Aziz", "/start", "ru"));
+
+        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Aziz!</b>");
+        User created = users.findByTelegramId(tg).orElseThrow();
+        assertThat(created.getLanguage()).isEqualTo("uz");
+        assertThat(created.getLanguageChosenAt()).isNull();
+
+        flow.onMessage(BotFixture.message(tg, "Aziz", "/start share_phone", "en"));
+        assertThat(bot.last().text()).startsWith("We need your phone number for bookings");
+    }
+
+    @Test
     void anUnknownCallbackChangesNothing() {
         flow.onMessage(BotFixture.message(tg, "Aziz", "/language"));
 

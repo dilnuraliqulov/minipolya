@@ -35,6 +35,7 @@ class UserProfileTest {
     void setUp() {
         player = data.user("Telegram Name");
         player.setPhone(null);
+        player.setPhoneVerifiedAt(null);
         userRepository.save(player);
         token = data.bearer(player);
     }
@@ -54,19 +55,45 @@ class UserProfileTest {
     }
 
     @Test
-    void settingTheNamesAndPhoneRewritesTheDisplayName() throws Exception {
-        patchMe("{\"firstName\":\"  Jasur \",\"lastName\":\"Toshmatov\",\"phone\":\"+998901234567\"}")
+    void settingTheNamesRewritesTheDisplayName() throws Exception {
+        patchMe("{\"firstName\":\"  Jasur \",\"lastName\":\"Toshmatov\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.firstName").value("Jasur"))
                 .andExpect(jsonPath("$.data.lastName").value("Toshmatov"))
                 .andExpect(jsonPath("$.data.name").value("Jasur Toshmatov"))
-                .andExpect(jsonPath("$.data.phone").value("+998901234567"));
+                .andExpect(jsonPath("$.data.phoneVerified").value(false));
 
         // Only the last name: the display name follows, the first name stays.
         patchMe("{\"lastName\":\"Aliyev\"}")
                 .andExpect(jsonPath("$.data.firstName").value("Jasur"))
                 .andExpect(jsonPath("$.data.name").value("Jasur Aliyev"));
         assertThat(userRepository.findById(player.getId()).orElseThrow().getLastName()).isEqualTo("Aliyev");
+    }
+
+    @Test
+    void choosingALanguageInTheAppIsRememberedAsTheUsersOwnChoice() throws Exception {
+        patchMe("{\"firstName\":\"Jasur\"}").andExpect(status().isOk());
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLanguageChosenAt()).isNull();
+
+        // Even the language already saved counts once the user picks it.
+        patchMe("{\"language\":\"uz\"}").andExpect(status().isOk());
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLanguageChosenAt()).isNotNull();
+    }
+
+    @Test
+    void theLastNameIsOptionalAndAnEmptyOneClearsIt() throws Exception {
+        patchMe("{\"firstName\":\"Jasur\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Jasur"))
+                .andExpect(jsonPath("$.data.lastName").doesNotExist());
+
+        patchMe("{\"lastName\":\"Toshmatov\"}").andExpect(jsonPath("$.data.name").value("Jasur Toshmatov"));
+
+        patchMe("{\"lastName\":\"  \"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lastName").doesNotExist())
+                .andExpect(jsonPath("$.data.name").value("Jasur"));
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getLastName()).isNull();
     }
 
     @Test
@@ -86,18 +113,49 @@ class UserProfileTest {
     }
 
     @Test
-    void anotherAccountsPhoneIs409() throws Exception {
-        User other = data.user("Other");
-        other.setPhone("+998907654321");
-        userRepository.save(other);
+    void aTypedPhoneIsRefusedBecauseItCannotBeVerified() throws Exception {
+        patchMe("{\"phone\":\"+998901234567\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PHONE_NOT_EDITABLE"));
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getPhone()).isNull();
+    }
 
-        patchMe("{\"phone\":\"+998907654321\"}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PHONE_TAKEN"))
-                .andExpect(jsonPath("$.message").value("Phone is already used by another account"));
+    @Test
+    void sendingThePhoneAlreadySavedChangesNothing() throws Exception {
+        player.setPhone("+998901111111");
+        player.setPhoneVerifiedAt(java.time.OffsetDateTime.now());
+        userRepository.save(player);
 
-        // Saving one's own phone again is fine.
-        patchMe("{\"phone\":\"+998901111111\"}").andExpect(status().isOk());
-        patchMe("{\"phone\":\"+998901111111\"}").andExpect(status().isOk());
+        patchMe("{\"phone\":\"+998901111111\",\"lastName\":\"Aliyev\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phoneVerified").value(true));
+        patchMe("{\"phone\":\"+998902222222\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PHONE_NOT_EDITABLE"));
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getPhone()).isEqualTo("+998901111111");
+    }
+
+    @Test
+    void meSaysWhetherThePhoneIsVerifiedAndMasksIt() throws Exception {
+        mvc.perform(get("/api/users/me").header("Authorization", token))
+                .andExpect(jsonPath("$.data.phoneVerified").value(false))
+                .andExpect(jsonPath("$.data.maskedPhone").doesNotExist());
+
+        player.setPhone("+998911234543");
+        player.setPhoneVerifiedAt(java.time.OffsetDateTime.now());
+        userRepository.save(player);
+
+        mvc.perform(get("/api/users/me").header("Authorization", token))
+                .andExpect(jsonPath("$.data.phoneVerified").value(true))
+                .andExpect(jsonPath("$.data.maskedPhone").value("+998 91 *** ** 43"));
+    }
+
+    @Test
+    void aPhoneSavedBeforeVerificationExistedIsNotVerifiedUntilShared() throws Exception {
+        // Changeset 058 marks every phone saved before it as verified; a row without the date is not.
+        player.setPhone("+998903334455");
+        userRepository.save(player);
+
+        mvc.perform(get("/api/users/me").header("Authorization", token))
+                .andExpect(jsonPath("$.data.phoneVerified").value(false))
+                .andExpect(jsonPath("$.data.maskedPhone").value("+998 90 *** ** 55"));
     }
 }

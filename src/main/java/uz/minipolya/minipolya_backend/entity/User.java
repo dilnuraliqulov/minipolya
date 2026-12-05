@@ -39,6 +39,14 @@ public class User {
     @Column(length = 20, unique = true)
     private String phone;
 
+    /**
+     * When Telegram last confirmed {@link #phone} as the user's own (a contact they shared with
+     * the bot, or the Mini App's requestContact). Null = no verified phone: booking, team games
+     * and owner registration answer 409 PHONE_REQUIRED.
+     */
+    @Column(name = "phone_verified_at")
+    private OffsetDateTime phoneVerifiedAt;
+
     @Column(nullable = false, length = 120)
     private String name;
 
@@ -56,6 +64,14 @@ public class User {
     @Builder.Default
     @Column(nullable = false, length = 8)
     private String language = "uz";
+
+    /**
+     * When the user last chose {@link #language} themselves (/language in the bot, Til in the
+     * Mini App). Null = never chosen, so {@code language} is only the default: the bot's
+     * /start then follows the Telegram app's language_code instead.
+     */
+    @Column(name = "language_chosen_at")
+    private OffsetDateTime languageChosenAt;
 
     @Builder.Default
     @Column(name = "is_owner", nullable = false)
@@ -106,6 +122,11 @@ public class User {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /** A phone Telegram confirmed as the user's own. */
+    public boolean hasVerifiedPhone() {
+        return phone != null && phoneVerifiedAt != null;
+    }
 
     @PrePersist
     void onCreate() {

@@ -10,7 +10,6 @@ import uz.minipolya.minipolya_backend.service.AuthService;
 import uz.minipolya.minipolya_backend.service.TelegramBotService;
 import uz.minipolya.minipolya_backend.service.UserService;
 
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,7 +26,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * The bot's flow over a mocked Telegram API: the real TelegramBotService, BotTexts, banner
- * and start payloads, with the services given by the test (mocks, or real ones).
+ with the services given by the test (mocks, or real ones).
  * Records every Bot API call so a test can read what the user was sent.
  */
 final class BotFixture {
@@ -75,7 +74,12 @@ final class BotFixture {
     final BotTexts texts = new BotTexts();
     final TelegramBotService botService = new TelegramBotService(api);
     final TelegramBanner banner = new TelegramBanner(api, botService, values);
-    final StartPayloads startPayloads = new StartPayloads(Clock.systemUTC());
+    final TelegramClients clients = new TelegramClients(java.time.Clock.systemUTC());
+    /** Team invites in /start team_<code>: mocked unless a test gives a real one. */
+    uz.minipolya.minipolya_backend.service.TeamService teamService =
+            mock(uz.minipolya.minipolya_backend.service.TeamService.class);
+    final uz.minipolya.minipolya_backend.service.InviteRateLimiter inviteLimiter =
+            new uz.minipolya.minipolya_backend.service.InviteRateLimiter(java.time.Clock.systemUTC());
 
     private long nextMessageId = 100;
 
@@ -95,7 +99,7 @@ final class BotFixture {
     }
 
     TelegramBotFlow flow(AuthService authService, UserService userService) {
-        return new TelegramBotFlow(authService, userService, botService, banner, texts, startPayloads, properties);
+        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties, clients, teamService, inviteLimiter);
     }
 
     /** Every Bot API call so far, in order (uploads included), sends only. */
@@ -117,9 +121,18 @@ final class BotFixture {
     }
 
     static JsonNode message(long userId, String firstName, String text) {
+        return message(userId, firstName, text, null);
+    }
+
+    /** A message from a Telegram app set to {@code languageCode} ("ru", "en-US"; null = none). */
+    static JsonNode message(long userId, String firstName, String text, String languageCode) {
         Map<String, Object> message = new HashMap<>();
         message.put("message_id", 1);
-        message.put("from", Map.of("id", userId, "is_bot", false, "first_name", firstName));
+        Map<String, Object> from = new HashMap<>(Map.of("id", userId, "is_bot", false, "first_name", firstName));
+        if (languageCode != null) {
+            from.put("language_code", languageCode);
+        }
+        message.put("from", from);
         message.put("chat", Map.of("id", userId, "type", "private"));
         message.put("text", text);
         return JSON.valueToTree(message);

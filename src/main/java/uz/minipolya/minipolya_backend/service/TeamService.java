@@ -24,7 +24,9 @@ import uz.minipolya.minipolya_backend.entity.TeamLevel;
 import uz.minipolya.minipolya_backend.entity.TeamMember;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.BadRequestException;
-import uz.minipolya.minipolya_backend.exception.ConflictException;
+import uz.minipolya.minipolya_backend.entity.Notification;
+import uz.minipolya.minipolya_backend.exception.AlreadyMemberException;
+import uz.minipolya.minipolya_backend.exception.InviteInvalidException;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.mapper.TeamMapper;
@@ -33,12 +35,14 @@ import uz.minipolya.minipolya_backend.repository.GameTeamRepository;
 import uz.minipolya.minipolya_backend.repository.TeamMemberRepository;
 import uz.minipolya.minipolya_backend.repository.TeamRepository;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
+import uz.minipolya.minipolya_backend.telegram.BotTexts;
 
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -48,7 +52,6 @@ public class TeamService {
 
     private static final String ROLE_LEADER = "leader";
     private static final String ROLE_MEMBER = "member";
-    private static final String ALREADY_MEMBER = "User is already a member of this team";
     private static final int INVITE_CODE_MAX = 32;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -59,6 +62,8 @@ public class TeamService {
     private final GameTeamRepository gameTeamRepository;
     private final TeamMapper teamMapper;
     private final AuditService auditService;
+    private final NotificationService notificationService;
+    private final BotTexts botTexts;
 
     /** Creates a team; the caller becomes the leader and its first member. */
     @Transactional
@@ -85,15 +90,28 @@ public class TeamService {
      * does. The level never changes what a team may do, only what other teams are told.
      */
     @Transactional
-    public TeamDetailResponse updateLevel(UUID requesterId, UUID teamId, UpdateTeamRequest request) {
-        TeamLevel level = TeamLevel.fromValue(request.getLevel());
+    public TeamDetailResponse update(UUID requesterId, UUID teamId, UpdateTeamRequest request) {
+        if (request.getLevel() == null && request.getMembersCanInvite() == null) {
+            throw new BadRequestException("level is required");
+        }
+        TeamLevel level = request.getLevel() == null ? null : TeamLevel.fromValue(request.getLevel());
         Team team = requireTeam(teamId);
         requireLeader(team, requesterId);
 
+        Boolean sharing = request.getMembersCanInvite();
+        if (sharing != null && sharing != team.isMembersCanInvite()) {
+            boolean before = team.isMembersCanInvite();
+            team.setMembersCanInvite(sharing);
+            auditService.record(AuditEntry.player(requesterId, AuditAction.TEAM_INVITE_SHARING_CHANGED)
+                    .entity(AuditEntityType.TEAM, team.getId(), AuditLabels.team(team))
+                    .change("membersCanInvite", before, sharing));
+        }
         TeamLevel before = team.getLevel();
-        team.setLevel(level);
+        if (level != null) {
+            team.setLevel(level);
+        }
         Team saved = teamRepository.save(team);
-        if (before != level) {
+        if (level != null && before != level) {
             auditService.record(AuditEntry.player(requesterId, AuditAction.TEAM_LEVEL_CHANGED)
                     .entity(AuditEntityType.TEAM, saved.getId(), AuditLabels.team(saved))
                     .change("level", before, level));
@@ -158,7 +176,7 @@ public class TeamService {
 
         UUID newMemberId = request.getUserId();
         if (teamMemberRepository.existsByTeamIdAndUserId(teamId, newMemberId)) {
-            throw new BadRequestException(ALREADY_MEMBER);
+            throw new BadRequestException("User is already a member of this team");
         }
         Team saved = appendMember(team, requireUser(newMemberId));
         log.info("Team member added: teamId={} userId={} by leaderId={}", teamId, newMemberId, requesterId);
@@ -167,11 +185,18 @@ public class TeamService {
 
     // ---- Invite links (R32) ----
 
-    /** The team's invite code, created on first request. Leader only. */
+    /**
+     * The team's invite code, created on first request. The leader, or any member when the
+     * team lets members share the link.
+     */
     @Transactional
     public TeamInviteResponse getInvite(UUID requesterId, UUID teamId) {
         Team team = requireTeam(teamId);
-        requireLeader(team, requesterId);
+        boolean leader = team.getLeader().getId().equals(requesterId);
+        if (!leader && !(team.isMembersCanInvite()
+                && teamMemberRepository.existsByTeamIdAndUserId(teamId, requesterId))) {
+            requireLeader(team, requesterId);
+        }
         if (team.getInviteCode() == null) {
             team.setInviteCode(newInviteCode());
             teamRepository.save(team);
@@ -185,8 +210,12 @@ public class TeamService {
     public TeamInviteResponse renewInvite(UUID requesterId, UUID teamId) {
         Team team = requireTeam(teamId);
         requireLeader(team, requesterId);
+        boolean hadOne = team.getInviteCode() != null;
         team.setInviteCode(newInviteCode());
-        teamRepository.save(team);
+        Team saved = teamRepository.save(team);
+        auditService.record(AuditEntry.player(requesterId, AuditAction.TEAM_INVITE_REGENERATED)
+                .entity(AuditEntityType.TEAM, saved.getId(), AuditLabels.team(saved))
+                .change("oldLinkRevoked", false, hadOne));
         log.info("Team invite code renewed: teamId={} by leaderId={}", teamId, requesterId);
         return new TeamInviteResponse(team.getInviteCode());
     }
@@ -194,24 +223,60 @@ public class TeamService {
     /** What an invite link leads to; any signed-in user. */
     @Transactional(readOnly = true)
     public TeamInvitePreviewResponse previewInvite(UUID userId, String code) {
-        Team team = requireInvite(code);
+        Team team = requireInvite(code, userId);
         return new TeamInvitePreviewResponse(teamMapper.toResponse(team),
-                teamMemberRepository.existsByTeamIdAndUserId(team.getId(), userId));
+                teamMemberRepository.existsByTeamIdAndUserId(team.getId(), userId),
+                team.getLeader().getId().equals(userId),
+                firstName(team.getLeader()));
     }
 
     /**
      * Joins the team the code belongs to, as a member — the same membership the leader's
-     * add-member gives. Already in it: 409 (the add-member endpoint keeps its 400).
+     * add-member gives. Already in it: 409 ALREADY_MEMBER (the add-member endpoint keeps its
+     * 400). No phone is needed. Audited, and the leader is told through the bot.
      */
     @Transactional
     public TeamDetailResponse joinByInvite(UUID userId, String code) {
-        Team team = requireInvite(code);
+        Team team = requireInvite(code, userId);
         if (teamMemberRepository.existsByTeamIdAndUserId(team.getId(), userId)) {
-            throw new ConflictException(ALREADY_MEMBER);
+            throw new AlreadyMemberException();
         }
-        Team saved = appendMember(team, requireUser(userId));
+        User user = requireUser(userId);
+        Team saved = appendMember(team, user);
+        auditService.record(AuditEntry.player(userId, AuditAction.TEAM_JOINED_BY_INVITE)
+                .entity(AuditEntityType.TEAM, saved.getId(), AuditLabels.team(saved))
+                .change("memberJoined", null, user.getName()));
         log.info("Team joined by invite: teamId={} userId={}", team.getId(), userId);
+        notifyLeader(saved, user);
         return withGames(saved);
+    }
+
+    /** "<first name> jamoangizga qoʻshildi", in the leader's language, in the app and the bot. */
+    private void notifyLeader(Team team, User joined) {
+        User leader = team.getLeader();
+        try {
+            String language = BotTexts.language(leader.getLanguage());
+            notificationService.notify(leader.getId(), Notification.Type.TEAM_MEMBER_JOINED,
+                    botTexts.get(language, "team.joined_title", "team", team.getName()),
+                    botTexts.get(language, "team.joined", "firstName", firstName(joined)),
+                    Notification.ReferenceType.TEAM, team.getId());
+        } catch (RuntimeException ex) {
+            // Joining never fails because the leader could not be told.
+            log.warn("Team join notification failed: teamId={}: {}", team.getId(), ex.getClass().getName());
+        }
+    }
+
+    /**
+     * The team behind an invite code for the bot's /start team_&lt;code&gt;: empty when no team
+     * has it. Counted against the same per-user limit as the Mini App's look-ups.
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> inviteTeamName(String code) {
+        String trimmed = code == null ? "" : code.trim();
+        if (trimmed.isEmpty() || trimmed.length() > INVITE_CODE_MAX) {
+            return Optional.empty();
+        }
+        return teamRepository.findByInviteCode(trimmed).map(Team::getName);
     }
 
     /**
@@ -267,13 +332,27 @@ public class TeamService {
         return teamRepository.save(team);
     }
 
-    private Team requireInvite(String code) {
+    /** The team with this code, or 404 INVITE_INVALID — logged without the code. */
+    private Team requireInvite(String code, UUID userId) {
         String trimmed = code == null ? "" : code.trim();
-        if (trimmed.isEmpty() || trimmed.length() > INVITE_CODE_MAX) {
-            throw new ResourceNotFoundException("Invite not found");
+        Optional<Team> team = trimmed.isEmpty() || trimmed.length() > INVITE_CODE_MAX
+                ? Optional.empty()
+                : teamRepository.findByInviteCode(trimmed);
+        if (team.isEmpty()) {
+            log.info("[invite] unknown or renewed code tried by user={}", userId);
+            throw new InviteInvalidException();
         }
-        return teamRepository.findByInviteCode(trimmed)
-                .orElseThrow(() -> new ResourceNotFoundException("Invite not found"));
+        return team.get();
+    }
+
+    /** A user's first name: their own, else the first word of their display name. */
+    static String firstName(User user) {
+        if (user.getFirstName() != null && !user.getFirstName().isBlank()) {
+            return user.getFirstName().trim();
+        }
+        String name = user.getName() == null ? "" : user.getName().trim();
+        int space = name.indexOf(' ');
+        return space > 0 ? name.substring(0, space) : name;
     }
 
     /** 128 random bits, base64url without padding: 22 characters, safe in a link. */
