@@ -69,7 +69,7 @@ class BotStartTest {
         assertThat(bot.last().markup()).isEqualTo(java.util.Map.of("inline_keyboard", List.of(
                 List.of(java.util.Map.of("text", "⚽ MiniPolya'ni ochish",
                         "web_app", java.util.Map.of("url", BotFixture.MINIAPP))),
-                List.of(java.util.Map.of("text", "🏟 Stadion qo'shish",
+                List.of(java.util.Map.of("text", "🏟 Maydon qoʻshish",
                                 "web_app", java.util.Map.of("url", BotFixture.MINIAPP + "?startapp=add_stadium")),
                         java.util.Map.of("text", "📞 Yordam", "url", "https://t.me/minipolya_admin")))));
     }
@@ -78,7 +78,7 @@ class BotStartTest {
     void withoutASupportUsernameThereIsNoHelpButton() {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
-        assertThat(bot.last().markup().toString()).contains("🏟 Stadion qo'shish").doesNotContain("📞 Yordam");
+        assertThat(bot.last().markup().toString()).contains("🏟 Maydon qoʻshish").doesNotContain("📞 Yordam");
     }
 
     @Test
