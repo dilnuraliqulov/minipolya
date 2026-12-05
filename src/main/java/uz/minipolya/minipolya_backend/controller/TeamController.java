@@ -19,6 +19,8 @@ import uz.minipolya.minipolya_backend.dto.response.TeamDetailResponse;
 import uz.minipolya.minipolya_backend.dto.response.TeamInvitePreviewResponse;
 import uz.minipolya.minipolya_backend.dto.response.TeamInviteResponse;
 import uz.minipolya.minipolya_backend.dto.response.TeamResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import uz.minipolya.minipolya_backend.service.InviteRateLimiter;
 import uz.minipolya.minipolya_backend.service.TeamService;
 
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.UUID;
 public class TeamController {
 
     private final TeamService teamService;
+    private final InviteRateLimiter inviteRateLimiter;
 
     @PostMapping("/api/teams")
     public ApiResponse<TeamDetailResponse> create(@AuthenticationPrincipal UUID userId,
@@ -41,7 +44,7 @@ public class TeamController {
     public ApiResponse<TeamDetailResponse> update(@AuthenticationPrincipal UUID userId,
                                                   @PathVariable UUID id,
                                                   @Valid @RequestBody UpdateTeamRequest request) {
-        return ApiResponse.ok(teamService.updateLevel(userId, id, request), "Team updated");
+        return ApiResponse.ok(teamService.update(userId, id, request), "Team updated");
     }
 
     @GetMapping("/api/teams/me")
@@ -49,14 +52,14 @@ public class TeamController {
         return ApiResponse.ok(teamService.listMine(userId));
     }
 
-    /** R32: the team's invite code (created on first request). Leader only. */
+    /** R32: the team's invite code (created on first request). The leader, or members if allowed. */
     @GetMapping("/api/teams/{id}/invite")
     public ApiResponse<TeamInviteResponse> invite(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
         return ApiResponse.ok(teamService.getInvite(userId, id));
     }
 
-    /** R32: a new invite code; old links stop working. Leader only. */
-    @PostMapping("/api/teams/{id}/invite")
+    /** R32: a new invite code; old links stop working at once. Leader only. Both paths. */
+    @PostMapping({"/api/teams/{id}/invite", "/api/teams/{id}/invite/regenerate"})
     public ApiResponse<TeamInviteResponse> renewInvite(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
         return ApiResponse.ok(teamService.renewInvite(userId, id), "Invite link renewed");
     }
@@ -64,14 +67,27 @@ public class TeamController {
     /** R32: the team an invite code leads to, and whether the caller is already in it. */
     @GetMapping("/api/teams/invite/{code}")
     public ApiResponse<TeamInvitePreviewResponse> previewInvite(@AuthenticationPrincipal UUID userId,
-                                                                @PathVariable String code) {
+                                                                @PathVariable String code,
+                                                                HttpServletRequest http) {
+        inviteRateLimiter.acquire("user:" + userId, "ip:" + http.getRemoteAddr());
         return ApiResponse.ok(teamService.previewInvite(userId, code));
     }
 
-    /** R32: join a team from its invite code. */
+    /** R32: join a team from its invite code. No phone needed. */
+    @PostMapping("/api/teams/invite/{code}/join")
+    public ApiResponse<TeamDetailResponse> joinByPath(@AuthenticationPrincipal UUID userId,
+                                                      @PathVariable String code,
+                                                      HttpServletRequest http) {
+        inviteRateLimiter.acquire("user:" + userId, "ip:" + http.getRemoteAddr());
+        return ApiResponse.ok(teamService.joinByInvite(userId, code), "Joined team");
+    }
+
+    /** R32: the same join with the code in the body (kept for older clients). */
     @PostMapping("/api/teams/join")
     public ApiResponse<TeamDetailResponse> join(@AuthenticationPrincipal UUID userId,
-                                                @Valid @RequestBody JoinTeamRequest request) {
+                                                @Valid @RequestBody JoinTeamRequest request,
+                                                HttpServletRequest http) {
+        inviteRateLimiter.acquire("user:" + userId, "ip:" + http.getRemoteAddr());
         return ApiResponse.ok(teamService.joinByInvite(userId, request.getCode()), "Joined team");
     }
 

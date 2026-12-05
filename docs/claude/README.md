@@ -69,6 +69,8 @@ Quoted cross-references inside these files (`see "Cancellation Policy"`) still n
 | `admin-api.md` | `/api/admin/**`, list conventions, revenue, failed refunds, owner legal details |
 | `owner-api.md` | `/api/owner/**`, the dashboard, stadium photos |
 | `telegram-bot.md` | webhook / polling, the conversation, texts, the banner |
+| `phone-flow-test.md` | the phone flow by hand: real phone, Desktop, Web, a user who never pressed /start, forwarded contact, the server bot |
+| `team-invite-test.md` | team invite links by hand: two accounts, share, join, QR, revoke, the bot fallback |
 | `environment.md` | `.env`, every variable, the profiles |
 | `deployment.md` | the Compose test server and the production checklist |
 | `testing.md` | how to run tests and the separate test database |

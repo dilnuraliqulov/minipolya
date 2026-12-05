@@ -5,7 +5,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import uz.minipolya.minipolya_backend.telegram.TelegramClients;
 import org.springframework.web.bind.annotation.RestController;
 import uz.minipolya.minipolya_backend.dto.request.AdminLoginRequest;
 import uz.minipolya.minipolya_backend.dto.request.TelegramAuthRequest;
@@ -21,10 +23,16 @@ public class AuthController {
 
     private final AuthService authService;
     private final AdminAuthService adminAuthService;
+    private final TelegramClients telegramClients;
 
     @PostMapping("/telegram")
-    public ApiResponse<AuthResponse> telegram(@Valid @RequestBody TelegramAuthRequest request) {
-        return ApiResponse.ok(authService.authenticateTelegram(request.getInitData()));
+    public ApiResponse<AuthResponse> telegram(@Valid @RequestBody TelegramAuthRequest request,
+                                              @RequestHeader(value = TelegramClients.HEADER, required = false)
+                                              String client) {
+        AuthResponse response = authService.authenticateTelegram(request.getInitData());
+        // Which Telegram the Mini App runs in, for the log line that says how a phone arrived.
+        telegramClients.remember(response.getUser().getTelegramId(), client);
+        return ApiResponse.ok(response);
     }
 
     /**

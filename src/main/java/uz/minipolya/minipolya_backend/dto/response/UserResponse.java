@@ -23,6 +23,13 @@ public class UserResponse {
 
     private UUID id;
     private String phone;
+    /** The phone for display, e.g. "+998 90 *** ** 58"; absent when there is none. */
+    private String maskedPhone;
+    /**
+     * True when Telegram confirmed the phone as the user's own. Booking, team games and owner
+     * registration need it (409 PHONE_REQUIRED otherwise). Always present.
+     */
+    private boolean phoneVerified;
     private String name;
     /** Only ever set by the user (PATCH /api/users/me), never from Telegram; absent until then. */
     private String firstName;
