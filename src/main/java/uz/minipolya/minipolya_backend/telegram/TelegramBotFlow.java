@@ -150,12 +150,30 @@ public class TelegramBotFlow {
         }
         String startParam = StartPayloads.valid(payload).orElse(null);
         String firstName = TelegramHtml.escape(firstName(user, from));
-        String key = user.getPhone() == null ? "start.greeting" : "start.welcome";
-        if (user.getPhone() == null && startParam != null) {
-            // Still kept: a phone shared later in the chat gets an open button with it too.
-            startPayloads.remember(user.getTelegramId(), startParam);
+        banner.send(chatId, texts.get(language, "start.welcome", "firstName", firstName),
+                startButtons(language, startParam));
+    }
+
+    /**
+     * {@code /start team_<code>}: the team's name and a button that opens the Mini App on the
+     * same join screen ({@code startapp=team_<code>}). An unknown or renewed code says so and
+     * offers the app. Counted against the same limit as the Mini App's look-ups; the code is
+     * never logged.
+     */
+    private void teamInvite(long chatId, User user, String language, String startParam) {
+        inviteRateLimiter.acquire("tg:" + user.getTelegramId(), "user:" + user.getId());
+        String code = startParam.substring(TEAM_INVITE_PREFIX.length());
+        String teamName = teamService.inviteTeamName(code).orElse(null);
+        if (teamName == null) {
+            log.info("[invite] unknown or renewed code opened in the bot by user={}", user.getId());
+            bot.send(chatId, texts.get(language, "team.invite_invalid"), openButton(language, null));
+            return;
         }
-        banner.send(chatId, texts.get(language, key, "firstName", firstName), startButtons(language, startParam));
+        String url = miniAppUrl(startParam);
+        Map<String, Object> button = url == null ? null
+                : TelegramKeyboards.inline(List.of(TelegramKeyboards.webAppButton(
+                        texts.get(language, "button.join_team"), url)));
+        bot.send(chatId, texts.get(language, "team.invite", "team", TelegramHtml.escape(teamName)), button);
     }
 
     /**

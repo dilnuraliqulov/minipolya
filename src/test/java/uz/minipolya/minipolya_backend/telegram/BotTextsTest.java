@@ -45,7 +45,7 @@ class BotTextsTest {
                 .isEqualTo("<b>Ali</b> vs <b>{away}</b>");
         // An apostrophe survives (no MessageFormat).
         assertThat(texts.get("uz", "contact.next")).isEqualTo("Ilovaga qayting 👇");
-        assertThat(texts.get("uz", "button.open")).isEqualTo("⚽ Ilovani ochish");
+        assertThat(texts.get("uz", "button.open")).isEqualTo("⚽ MiniPolya'ni ochish");
     }
 
     @Test

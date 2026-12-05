@@ -114,4 +114,12 @@ databaseChangeLog:
   - include:
       file: db/changelog/changes/057-service-fee.sql
   - include:
+      file: db/changelog/changes/058-phone-verified-at.sql
+  - include:
+      file: db/changelog/changes/059-phone-verified-only-shared.sql
+  - include:
+      file: db/changelog/changes/060-language-chosen-at.sql
+  - include:
+      file: db/changelog/changes/061-team-invite-sharing.sql
+  - include:
       file: db/changelog/changes/058-stadium-format-6x6.sql

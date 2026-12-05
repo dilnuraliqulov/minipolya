@@ -64,7 +64,7 @@ class BotContactTest {
         assertThat(created.getPhone()).isNull();
         // /start no longer asks for the phone: the banner alone, the Mini App asks later.
         assertThat(bot.sent()).hasSize(1);
-        assertThat(bot.last().asksForContact()).isFalse();
+        assertThat(bot.sent()).noneMatch(BotFixture.Call::asksForContact);
     }
 
     @Test
