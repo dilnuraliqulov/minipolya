@@ -288,8 +288,9 @@ class BookingConfirmationTest {
                     assertThat(p.getAmount()).isNegative();
                 });
 
-        verify(notificationService).notify(eq(USER_ID), eq(Notification.Type.BOOKING_CANCELLED),
-                anyString(), anyString(), any(), eq(BOOKING_ID));
+        verify(notificationService).bookingSlotTaken(
+                org.mockito.ArgumentMatchers.argThat(b -> b.getId().equals(BOOKING_ID)),
+                org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test

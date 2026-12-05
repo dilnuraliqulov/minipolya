@@ -544,15 +544,14 @@ public class BookingService {
         // player keeps nothing.
         boolean refundable = cancellationPolicy.refundableNow(booking);
         String oldStatus = booking.getStatus();
+        long paidBeforeCancel = booking.getPaidAmount() == null ? 0L : booking.getPaidAmount();
 
         applyCancellation(booking, "cancelled_by_user", reason);
         long refundAmount = refundable
                 ? paymentService.refundAllCardPayments(booking.getId(), reason)
                 : 0L;
 
-        safeNotify(() -> notificationService.notify(userId, Notification.Type.BOOKING_CANCELLED,
-                "Бронь отменена", "Вы отменили бронь в «" + booking.getStadium().getName() + "».",
-                Notification.ReferenceType.BOOKING, booking.getId()));
+        safeNotify(() -> notificationService.bookingCancelledByUser(booking, refundAmount, paidBeforeCancel));
         // The money itself is recorded by the REFUND_CREATED entries; this says whether any was due.
         auditService.record(AuditEntry.player(userId, AuditAction.BOOKING_CANCELLED_BY_USER)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))
@@ -586,14 +585,7 @@ public class BookingService {
                 ? refundedByGame
                 : paymentService.refundAllCardPayments(booking.getId(), reason);
 
-        if (booking.getUser() != null) {
-            UUID uid = booking.getUser().getId();
-            safeNotify(() -> notificationService.notify(uid, Notification.Type.BOOKING_CANCELLED,
-                    "Бронь отменена владельцем",
-                    "Владелец отменил вашу бронь в «" + booking.getStadium().getName()
-                            + "». Возврат средств оформлен.",
-                    Notification.ReferenceType.BOOKING, booking.getId()));
-        }
+        safeNotify(() -> notificationService.bookingCancelledByOwner(booking, refundAmount));
         auditService.record(AuditEntry.owner(ownerId, AuditAction.BOOKING_CANCELLED_BY_OWNER)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))
                 .change("status", oldStatus, booking.getStatus())
@@ -602,6 +594,10 @@ public class BookingService {
         return withRefund(booking, refundAmount, true);
     }
 
+    /** Bookings that will not be played: in {@code when=past} even when their hour is still ahead. */
+    static final java.util.List<String> ENDED = java.util.List.of(
+            "cancelled_by_user", "cancelled_by_owner", "cancelled_opponent_left", "expired");
+
     @Transactional(readOnly = true)
     public PageResponse<BookingResponse> getMyBookings(UUID userId, int page, int size) {
         return getMyBookings(userId, null, page, size);
@@ -609,8 +605,8 @@ public class BookingService {
 
     /**
      * R29: the player's bookings, all of them (latest start first, as before), or split:
-     * {@code upcoming} — starting now or later, soonest first; {@code past} — started
-     * already, newest first. Anything else is 400 "Invalid when".
+     * {@code upcoming} — starting now or later and still to be played, soonest first;
+     * {@code past} — started already, or cancelled / expired (never to be played), newest first. Anything else is 400 "Invalid when".
      */
     @Transactional(readOnly = true)
     public PageResponse<BookingResponse> getMyBookings(UUID userId, String when, int page, int size) {
@@ -620,9 +616,9 @@ public class BookingService {
             return PageResponse.from(bookingRepository.findByUserId(userId, pageable), bookingResponseFactory::of);
         }
         return switch (when) {
-            case "upcoming" -> PageResponse.from(bookingRepository.findByUserIdAndStartsAtGreaterThanEqual(userId, now,
+            case "upcoming" -> PageResponse.from(bookingRepository.findUpcomingOfUser(userId, now, ENDED,
                     Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))), bookingResponseFactory::of);
-            case "past" -> PageResponse.from(bookingRepository.findByUserIdAndStartsAtBefore(userId, now,
+            case "past" -> PageResponse.from(bookingRepository.findPastOfUser(userId, now, ENDED,
                     Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))), bookingResponseFactory::of);
             default -> throw new BadRequestException("Invalid when");
         };

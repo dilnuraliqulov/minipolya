@@ -29,6 +29,12 @@ public class BookingResponse {
     private UUID id;
     private UUID stadiumId;
     private String stadiumName;
+    /** R31: the stadium's cover photo (lowest position), relative like every upload; player view, absent without photos. */
+    private String stadiumCoverPhotoUrl;
+    /** R31: the stadium's district; absent on stadiums added before districts. */
+    private String stadiumDistrict;
+    /** R31: the stadium's format ({@code 5x5} … {@code 11x11}). */
+    private String stadiumFormat;
     private UUID userId;
     private UUID gameId;
     private UUID seriesId;
@@ -142,6 +148,26 @@ public class BookingResponse {
      * {@code none} (no card payment). Always present.
      */
     private PaymentState paymentState;
+
+    /**
+     * Where the money given back for this booking stands, from its payment rows: {@code refunded}
+     * (the provider gave it back), {@code in_progress} (asked for, no answer yet — the reconcile
+     * job finishes it) or {@code failed} (the provider declined; an admin retries it or marks it
+     * refunded by hand). The worst of them when there are several; absent when nothing was given
+     * back or asked for. Every view.
+     */
+    private RefundState refundState;
+    /** Tiyin: all the card money given back or being given back for this booking; with {@link #refundState}. */
+    private Long refundTotal;
+
+    public enum RefundState {
+        REFUNDED, IN_PROGRESS, FAILED;
+
+        @com.fasterxml.jackson.annotation.JsonValue
+        public String getValue() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
 
     public enum PaymentState {
         PAID, PROCESSING, DECLINED, FAILED, NONE;

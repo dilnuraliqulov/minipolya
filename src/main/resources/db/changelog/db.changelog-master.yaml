@@ -121,3 +121,5 @@ databaseChangeLog:
       file: db/changelog/changes/060-language-chosen-at.sql
   - include:
       file: db/changelog/changes/061-team-invite-sharing.sql
+  - include:
+      file: db/changelog/changes/058-stadium-format-6x6.sql

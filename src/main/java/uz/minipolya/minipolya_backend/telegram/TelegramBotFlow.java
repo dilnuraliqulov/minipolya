@@ -17,6 +17,7 @@ import uz.minipolya.minipolya_backend.util.PhoneMask;
 import uz.minipolya.minipolya_backend.util.TelegramUserData;
 import uz.minipolya.minipolya_backend.util.UzbekPhone;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +44,9 @@ public class TelegramBotFlow {
     static final String SHARE_PHONE = "share_phone";
     /** {@code t.me/<bot>?start=team_<code>}: a team invite opened in the bot chat. */
     static final String TEAM_INVITE_PREFIX = "team_";
+
+    /** The start parameter that opens the Mini App on "Maydon qoʻshish" (its startRoute). */
+    static final String ADD_STADIUM_PARAM = "add_stadium";
 
     private final AuthService authService;
     private final UserService userService;
@@ -130,6 +134,10 @@ public class TelegramBotFlow {
 
     // ---- /start ----
 
+    /**
+     * The banner and its buttons, and nothing else: /start no longer asks for the phone —
+     * the Mini App asks for it at the first booking ("Profilingizni toʻldiring").
+     */
     private void start(long chatId, User user, JsonNode from, String language, String payload) {
         if (SHARE_PHONE.equals(payload)) {
             bot.send(chatId, texts.get(language, "share.ask"), askPhoneKeyboard(language));
@@ -143,7 +151,7 @@ public class TelegramBotFlow {
         String startParam = StartPayloads.valid(payload).orElse(null);
         String firstName = TelegramHtml.escape(firstName(user, from));
         banner.send(chatId, texts.get(language, "start.welcome", "firstName", firstName),
-                openButton(language, startParam));
+                startButtons(language, startParam));
     }
 
     /**
@@ -166,6 +174,35 @@ public class TelegramBotFlow {
                 : TelegramKeyboards.inline(List.of(TelegramKeyboards.webAppButton(
                         texts.get(language, "button.join_team"), url)));
         bot.send(chatId, texts.get(language, "team.invite", "team", TelegramHtml.escape(teamName)), button);
+    }
+
+    /**
+     * The /start keyboard: "open MiniPolya" on its own row, then "add a stadium" (the Mini App
+     * opened on its add-stadium wizard) and "help" (a chat with SUPPORT_USERNAME). A button
+     * whose target is not configured is left out; no buttons at all gives null.
+     */
+    Map<String, Object> startButtons(String language, String startParam) {
+        List<List<Map<String, Object>>> rows = new ArrayList<>();
+        String open = miniAppUrl(startParam);
+        if (open != null) {
+            rows.add(List.of(TelegramKeyboards.webAppButton(texts.get(language, "button.open"), open)));
+        }
+        List<Map<String, Object>> second = new ArrayList<>();
+        String addStadium = miniAppUrl(ADD_STADIUM_PARAM);
+        if (addStadium != null) {
+            second.add(TelegramKeyboards.webAppButton(texts.get(language, "button.add_stadium"), addStadium));
+        }
+        String support = supportUsername();
+        if (support != null) {
+            second.add(TelegramKeyboards.urlButton(texts.get(language, "button.help"), "https://t.me/" + support));
+        }
+        if (!second.isEmpty()) {
+            rows.add(second);
+        }
+        if (open == null) {
+            log.warn("[telegram] MINIAPP_URL is missing or not https: no open button");
+        }
+        return rows.isEmpty() ? null : TelegramKeyboards.inlineRows(rows);
     }
 
     // ---- The contact ----
@@ -223,12 +260,20 @@ public class TelegramBotFlow {
 
     /** "\n\nYordam uchun: @support", or nothing when SUPPORT_USERNAME is not set. */
     String supportLine(String language) {
-        String support = appProperties.getBot().getSupportUsername();
-        if (support == null || support.isBlank()) {
+        String name = supportUsername();
+        if (name == null) {
             return "";
         }
-        String name = support.trim().startsWith("@") ? support.trim().substring(1) : support.trim();
         return "\n\n" + texts.get(language, "support", "support", TelegramHtml.escape(name));
+    }
+
+    /** SUPPORT_USERNAME without the @, or null when it is not set. */
+    private String supportUsername() {
+        String support = appProperties.getBot().getSupportUsername();
+        if (support == null || support.isBlank()) {
+            return null;
+        }
+        return support.trim().startsWith("@") ? support.trim().substring(1) : support.trim();
     }
 
     Map<String, Object> askPhoneKeyboard(String language) {

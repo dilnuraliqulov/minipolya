@@ -72,10 +72,7 @@ public class BookingExpiryJob {
 
     private void safeNotify(Booking booking) {
         try {
-            notificationService.notify(booking.getUser().getId(), Notification.Type.BOOKING_EXPIRED,
-                    "Бронь истекла",
-                    "Бронь в «" + booking.getStadium().getName() + "» истекла из-за неоплаты.",
-                    Notification.ReferenceType.BOOKING, booking.getId());
+            notificationService.bookingExpired(booking);
         } catch (Exception ex) {
             log.warn("Booking-expired notification failed: {}", ex.toString());
         }

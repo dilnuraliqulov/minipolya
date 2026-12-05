@@ -49,7 +49,7 @@ public class CreateStadiumRequest {
     private String description;
 
     @NotBlank
-    @Pattern(regexp = "5x5|7x7|9x9|11x11", message = "format must be one of: 5x5, 7x7, 9x9, 11x11")
+    @Pattern(regexp = "5x5|6x6|7x7|11x11", message = "format must be one of: 5x5, 6x6, 7x7, 11x11")
     private String format;
 
     @NotBlank

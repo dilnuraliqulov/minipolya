@@ -41,11 +41,11 @@ class BotTextsTest {
 
     @Test
     void placeholdersAreReplacedLiterally() {
-        assertThat(texts.get("uz", "start.welcome", "firstName", "Ali"))
-                .startsWith("<b>Assalomu alaykum, Ali!</b> 👋");
+        assertThat(texts.get("ru", "notice.team.versus", "home", "Ali", "away", "{away}"))
+                .isEqualTo("<b>Ali</b> vs <b>{away}</b>");
         // An apostrophe survives (no MessageFormat).
         assertThat(texts.get("uz", "contact.next")).isEqualTo("Ilovaga qayting 👇");
-        assertThat(texts.get("uz", "button.open")).isEqualTo("⚽ Ilovani ochish");
+        assertThat(texts.get("uz", "button.open")).isEqualTo("⚽ MiniPolya'ni ochish");
     }
 
     @Test

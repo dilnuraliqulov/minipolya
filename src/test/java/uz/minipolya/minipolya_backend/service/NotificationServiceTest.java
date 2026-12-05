@@ -35,6 +35,7 @@ class NotificationServiceTest {
     private TelegramBotService telegramBotService;
     private NotificationMapper notificationMapper;
     private NotificationService service;
+    private uz.minipolya.minipolya_backend.telegram.BookingNotices bookingNotices;
 
     @BeforeEach
     void setUp() {
@@ -43,7 +44,9 @@ class NotificationServiceTest {
         telegramBotService = mock(TelegramBotService.class);
         notificationMapper = mock(NotificationMapper.class);
         service = new NotificationService(notificationRepository, userRepository,
-                telegramBotService, notificationMapper);
+                telegramBotService, notificationMapper,
+                bookingNotices = mock(uz.minipolya.minipolya_backend.telegram.BookingNotices.class),
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     @Test
@@ -74,6 +77,29 @@ class NotificationServiceTest {
 
         assertThat(result.isSentViaTelegram()).isTrue();
         verify(telegramBotService).sendMessage(anyLong(), anyString());
+    }
+
+    @Test
+    void aBookingMessageIsWrittenInTheUsersLanguageAndSentWithItsButtons() {
+        uz.minipolya.minipolya_backend.entity.Booking booking = uz.minipolya.minipolya_backend.entity.Booking.builder()
+                .id(BOOKING_REFERENCE_ID).user(User.builder().id(USER_ID).build()).build();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(
+                User.builder().id(USER_ID).name("Player").telegramId(123456L).language("ru").build()));
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookingNotices.confirmed(booking)).thenReturn(lang -> new uz.minipolya.minipolya_backend.telegram
+                .BookingNotices.Notice("title-" + lang, "<b>body</b>-" + lang, null, null));
+        when(telegramBotService.sendNotice(anyLong(), any())).thenReturn(true);
+
+        service.bookingConfirmed(booking);
+
+        org.mockito.ArgumentCaptor<Notification> saved = org.mockito.ArgumentCaptor.forClass(Notification.class);
+        verify(notificationRepository, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        assertThat(saved.getValue().getTitle()).isEqualTo("title-ru");
+        assertThat(saved.getValue().getMessage()).isEqualTo("body-ru");
+        assertThat(saved.getValue().getReferenceId()).isEqualTo(BOOKING_REFERENCE_ID);
+        assertThat(saved.getValue().isSentViaTelegram()).isTrue();
+        verify(telegramBotService).sendNotice(org.mockito.ArgumentMatchers.eq(123456L),
+                org.mockito.ArgumentMatchers.argThat(n -> n.html().equals("<b>body</b>-ru")));
     }
 
     @Test

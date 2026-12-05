@@ -42,7 +42,8 @@ public class UpdateStadiumRequest {
 
     private String description;
 
-    @Pattern(regexp = "5x5|7x7|9x9|11x11", message = "format must be one of: 5x5, 7x7, 9x9, 11x11")
+    /** 9x9 is no longer offered, but a pitch saved as 9x9 may keep it. */
+    @Pattern(regexp = "5x5|6x6|7x7|9x9|11x11", message = "format must be one of: 5x5, 6x6, 7x7, 11x11")
     private String format;
 
     @Pattern(regexp = "natural|artificial|hybrid", message = "surfaceType must be one of: natural, artificial, hybrid")

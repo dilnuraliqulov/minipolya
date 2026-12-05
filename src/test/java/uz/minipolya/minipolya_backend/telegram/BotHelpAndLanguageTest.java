@@ -89,7 +89,8 @@ class BotHelpAndLanguageTest {
         // Chosen with /language: /start keeps it, even from an English Telegram app.
         assertThat(user.getLanguageChosenAt()).isNotNull();
         flow.onMessage(BotFixture.message(tg, "Aziz", "/start", "en"));
-        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Aziz!</b>");
+        assertThat(bot.last().text()).startsWith("Здравствуйте! 👋");
+        assertThat(bot.last().markup().toString()).contains("🏟 Добавить стадион");
         assertThat(bot.last().asksForContact()).isFalse();
         flow.onMessage(BotFixture.message(tg, "Aziz", "/start share_phone", "en"));
         assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
@@ -102,7 +103,7 @@ class BotHelpAndLanguageTest {
     void aBrandNewUserIsWelcomedInTheirTelegramLanguageWithoutChoosingIt() {
         flow.onMessage(BotFixture.message(tg, "Aziz", "/start", "ru"));
 
-        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Aziz!</b>");
+        assertThat(bot.last().text()).startsWith("Здравствуйте! 👋");
         User created = users.findByTelegramId(tg).orElseThrow();
         assertThat(created.getLanguage()).isEqualTo("uz");
         assertThat(created.getLanguageChosenAt()).isNull();

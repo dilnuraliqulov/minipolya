@@ -264,17 +264,8 @@ public class BookingSeriesService {
         UUID userId = series.getUser().getId();
         String stadiumName = series.getStadium().getName();
         try {
-            if (created) {
-                notificationService.notify(userId, Notification.Type.BOOKING_REMINDER,
-                        "Повторяющаяся бронь",
-                        "Бронь в «" + stadiumName + "» на " + date + " создана. Оплатите в течение 10 минут.",
-                        Notification.ReferenceType.BOOKING, series.getId());
-            } else {
-                notificationService.notify(userId, Notification.Type.BOOKING_CANCELLED,
-                        "Повторяющаяся бронь",
-                        "Бронь в «" + stadiumName + "» на " + date + " не создана — слот занят.",
-                        Notification.ReferenceType.BOOKING, series.getId());
-            }
+            notificationService.seriesGenerated(userId, series.getId(), series.getStadium().getId(),
+                    stadiumName, date, created);
         } catch (Exception ex) {
             log.warn("Series notification failed: {}", ex.toString());
         }

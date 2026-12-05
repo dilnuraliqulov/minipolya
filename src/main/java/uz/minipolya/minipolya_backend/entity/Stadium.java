@@ -82,7 +82,7 @@ public class Stadium {
     @Column(columnDefinition = "text")
     private String description;
 
-    /** One of: 5x5, 7x7, 9x9, 11x11. */
+    /** One of: 5x5, 6x6, 7x7, 11x11 (older pitches may still be 9x9). */
     @Column(nullable = false, length = 10)
     private String format;
 
