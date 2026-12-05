@@ -95,4 +95,15 @@ class StadiumWizardFieldsTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("landmark must be at most 150 characters"));
     }
+
+    /** Changeset 058: 6x6 is a format; 9x9 is no longer offered but an existing pitch may keep it. */
+    @Test
+    void sixBySixIsAFormatAndNineByNineIsKeptForOldPitches() throws Exception {
+        update("{\"format\":\"6x6\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.format").value("6x6"));
+        assertThat(stadiumRepository.findById(stadium.getId()).orElseThrow().getFormat()).isEqualTo("6x6");
+        update("{\"format\":\"9x9\"}").andExpect(status().isOk());
+        update("{\"format\":\"8x8\"}").andExpect(status().isBadRequest());
+    }
 }

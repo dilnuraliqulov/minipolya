@@ -53,7 +53,7 @@ import java.util.stream.Collectors;
 public class AdminStadiumService {
 
     private static final List<String> COUNTED_STATUSES = List.of("confirmed", "completed");
-    private static final Set<String> FORMATS = Set.of("5x5", "7x7", "9x9", "11x11");
+    private static final Set<String> FORMATS = Set.of("5x5", "6x6", "7x7", "9x9", "11x11");
     private static final String APPROVED = "approved";
     /** A week: the longest cancellation window an admin can set. */
     public static final int MAX_CANCELLATION_HOURS = 168;
