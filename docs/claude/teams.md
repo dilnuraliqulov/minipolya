@@ -91,3 +91,5 @@ Audited team actions: `TEAM_LEVEL_CHANGED` (above), `TEAM_INVITE_REGENERATED`,
 `TEAM_INVITE_SHARING_CHANGED` and `TEAM_JOINED_BY_INVITE`; creating, adding by id and leaving
 are not audited yet.
 
+
+Manual test list: [team-invite-test.md](team-invite-test.md).
