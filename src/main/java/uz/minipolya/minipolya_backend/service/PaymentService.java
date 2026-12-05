@@ -1509,30 +1509,15 @@ public class PaymentService {
     private Payment refundBecauseSlotIsGone(Booking booking, Payment payment) {
         String reason = "The slot was taken before this payment arrived";
         refundInFull(payment, reason);
-        if (booking.getUser() != null) {
-            UUID uid = booking.getUser().getId();
-            String stadiumName = booking.getStadium().getName();
-            safeNotify(() -> notificationService.notify(uid, Notification.Type.BOOKING_CANCELLED,
-                    "Бронь не подтверждена",
-                    "Слот в «" + stadiumName + "» был занят до поступления оплаты. Возврат средств оформлен.",
-                    Notification.ReferenceType.BOOKING, booking.getId()));
-        }
+        long refunded = payment.getAmount() == null ? 0L : payment.getAmount();
+        safeNotify(() -> notificationService.bookingSlotTaken(booking, refunded));
         log.info("Payment refunded, slot no longer available: bookingId={} paymentId={}",
                 booking.getId(), payment.getId());
         return payment;
     }
 
     private void notifyBookingConfirmed(Booking booking) {
-        if (booking.getUser() == null) {
-            return;
-        }
-        UUID uid = booking.getUser().getId();
-        String stadiumName = booking.getStadium().getName();
-        safeNotify(() -> notificationService.notify(uid,
-                Notification.Type.BOOKING_CONFIRMED,
-                "Бронь подтверждена",
-                "Ваша бронь в «" + stadiumName + "» подтверждена.",
-                Notification.ReferenceType.BOOKING, booking.getId()));
+        safeNotify(() -> notificationService.bookingConfirmed(booking));
     }
 
     /** Notifications are best-effort — a failure must never undo a payment. */

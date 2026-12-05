@@ -77,11 +77,15 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
 
     Page<Booking> findByUserId(UUID userId, Pageable pageable);
 
-    /** R29 upcoming: the player's bookings starting at or after {@code from}. */
-    Page<Booking> findByUserIdAndStartsAtGreaterThanEqual(UUID userId, OffsetDateTime from, Pageable pageable);
+    /** R29 upcoming: the player's bookings starting at or after {@code now}, except those that ended ({@code ended}). */
+    @Query("SELECT b FROM Booking b WHERE b.user.id = :userId AND b.startsAt >= :now AND b.status NOT IN :ended")
+    Page<Booking> findUpcomingOfUser(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                                     @Param("ended") Collection<String> ended, Pageable pageable);
 
-    /** R29 past: the player's bookings that started before {@code before}. */
-    Page<Booking> findByUserIdAndStartsAtBefore(UUID userId, OffsetDateTime before, Pageable pageable);
+    /** R29 past: the player's bookings that started before {@code now}, or ended without being played. */
+    @Query("SELECT b FROM Booking b WHERE b.user.id = :userId AND (b.startsAt < :now OR b.status IN :ended)")
+    Page<Booking> findPastOfUser(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                                 @Param("ended") Collection<String> ended, Pageable pageable);
 
     Page<Booking> findByStadiumId(UUID stadiumId, Pageable pageable);
 

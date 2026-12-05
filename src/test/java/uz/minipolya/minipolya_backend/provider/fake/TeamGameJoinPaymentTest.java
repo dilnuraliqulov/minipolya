@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import uz.minipolya.minipolya_backend.entity.Game;
 import uz.minipolya.minipolya_backend.entity.GameParticipant;
 import uz.minipolya.minipolya_backend.entity.GameTeam;
-import uz.minipolya.minipolya_backend.entity.Notification;
 import uz.minipolya.minipolya_backend.entity.Payment;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.repository.GameParticipantRepository;
@@ -92,10 +91,10 @@ class TeamGameJoinPaymentTest extends FakeProviderFlowSupport {
 
     private List<UUID> notifiedOfCancellation(UUID gameId) {
         var userIds = org.mockito.ArgumentCaptor.forClass(UUID.class);
-        org.mockito.Mockito.verify(notificationService, org.mockito.Mockito.atLeastOnce()).notify(userIds.capture(),
-                org.mockito.ArgumentMatchers.eq(Notification.Type.GAME_CANCELLED), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.eq(gameId));
+        org.mockito.Mockito.verify(notificationService, org.mockito.Mockito.atLeastOnce()).teamGameEnded(
+                userIds.capture(),
+                org.mockito.ArgumentMatchers.argThat(game -> game != null && gameId.equals(game.getId())),
+                org.mockito.ArgumentMatchers.eq(uz.minipolya.minipolya_backend.telegram.BookingNotices.Ended.CAPTURE_FAILED));
         return userIds.getAllValues();
     }
 

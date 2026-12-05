@@ -366,7 +366,8 @@ class BookingSeriesServiceTest {
         service.generateUpcomingBookings();
 
         verify(bookingRepository, never()).saveAndFlush(any());
-        verify(notificationService, never()).notify(any(), any(), any(), any(), any(), any());
+        verify(notificationService, never()).seriesGenerated(any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test

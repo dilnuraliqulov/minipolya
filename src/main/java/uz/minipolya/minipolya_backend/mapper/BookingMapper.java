@@ -18,6 +18,9 @@ public interface BookingMapper {
 
     @Mapping(source = "stadium.id", target = "stadiumId")
     @Mapping(source = "stadium.name", target = "stadiumName")
+    @Mapping(source = "stadium.district", target = "stadiumDistrict")
+    @Mapping(source = "stadium.format", target = "stadiumFormat")
+    @Mapping(target = "stadiumCoverPhotoUrl", ignore = true)
     @Mapping(source = "user.id", target = "userId")
     @Mapping(source = "bookingSeriesId", target = "seriesId")
     @Mapping(source = "stadium.cancellationHours", target = "cancellationPolicy.cancellationHours")

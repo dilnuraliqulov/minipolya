@@ -192,7 +192,7 @@ class AdminStadiumControllerTest {
     void unknownFilterValuesAre400() throws Exception {
         mvc.perform(get("/api/admin/stadiums").header("Authorization", adminToken).param("district", "Nowhere"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Invalid district"));
-        mvc.perform(get("/api/admin/stadiums").header("Authorization", adminToken).param("format", "6x6"))
+        mvc.perform(get("/api/admin/stadiums").header("Authorization", adminToken).param("format", "8x8"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Invalid format"));
     }
 

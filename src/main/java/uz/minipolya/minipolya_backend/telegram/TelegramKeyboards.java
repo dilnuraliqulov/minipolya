@@ -17,6 +17,11 @@ public final class TelegramKeyboards {
         return Map.of("inline_keyboard", Arrays.asList(rows));
     }
 
+    /** An inline keyboard from rows built at run time (some buttons may be left out). */
+    public static Map<String, Object> inlineRows(List<List<Map<String, Object>>> rows) {
+        return Map.of("inline_keyboard", List.copyOf(rows));
+    }
+
     /** A button that opens the Mini App inside Telegram. */
     public static Map<String, Object> webAppButton(String text, String url) {
         return Map.of("text", text, "web_app", Map.of("url", url));

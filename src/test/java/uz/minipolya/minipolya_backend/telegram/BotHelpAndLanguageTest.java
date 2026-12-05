@@ -86,13 +86,9 @@ class BotHelpAndLanguageTest {
         assertThat(edit.params()).containsEntry("message_id", 555L).containsEntry("chat_id", tg);
         assertThat(edit.text()).isEqualTo("✅ Язык изменён: Русский");
 
-        // Chosen with /language: /start keeps it, even from an English Telegram app.
-        assertThat(user.getLanguageChosenAt()).isNotNull();
-        flow.onMessage(BotFixture.message(tg, "Aziz", "/start", "en"));
-        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Aziz!</b>");
-        assertThat(bot.last().asksForContact()).isFalse();
-        flow.onMessage(BotFixture.message(tg, "Aziz", "/start share_phone", "en"));
-        assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
+        flow.onMessage(BotFixture.message(tg, "Aziz", "/start"));
+        assertThat(bot.last().text()).startsWith("Здравствуйте! 👋");
+        assertThat(bot.last().markup().toString()).contains("🏟 Добавить стадион");
 
         flow.onMessage(BotFixture.message(tg, "Aziz", "/help"));
         assertThat(bot.last().text()).startsWith("<b>Как работает MiniPolya</b>");

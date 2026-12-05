@@ -18,11 +18,11 @@ import uz.minipolya.minipolya_backend.dto.response.GameChallengeResponse;
 import uz.minipolya.minipolya_backend.dto.response.GameTeamResponse;
 import uz.minipolya.minipolya_backend.entity.Booking;
 import uz.minipolya.minipolya_backend.entity.Game;
+import uz.minipolya.minipolya_backend.telegram.BookingNotices;
 import uz.minipolya.minipolya_backend.entity.GameMessage;
 import uz.minipolya.minipolya_backend.entity.GameParticipant;
 import uz.minipolya.minipolya_backend.entity.GameParticipant.Side;
 import uz.minipolya.minipolya_backend.entity.GameTeam;
-import uz.minipolya.minipolya_backend.entity.Notification;
 import uz.minipolya.minipolya_backend.entity.Payment;
 import uz.minipolya.minipolya_backend.entity.SavedCard;
 import uz.minipolya.minipolya_backend.entity.Stadium;
@@ -84,9 +84,6 @@ public class TeamGameService {
     /** Fixed copy: an opponent arriving inside the window could not get there in time. */
     static final String TOO_LATE_TO_JOIN =
             "O'yin boshlanishiga 3 soatdan kam qoldi, qo'shilib bo'lmaydi";
-
-    /** Shown to the team that is still in after its opponent walked out. */
-    static final String OPPONENT_LEFT = "Raqib bekor qildi, yangi raqib qidirilmoqda";
 
     /** Date filters are Tashkent days; games are stored in UTC. */
     private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
@@ -436,9 +433,7 @@ public class TeamGameService {
             participantRepository.save(GameParticipant.builder()
                     .game(game).user(leader).side(side).status(GameParticipant.Status.JOINED).build());
         }
-        safeNotify(() -> notificationService.notify(game.getCreator().getId(),
-                Notification.Type.GAME_PLAYER_JOINED, "Новый игрок",
-                leader.getName() + " присоединился к вашей игре.", Notification.ReferenceType.GAME, game.getId()));
+        // One message to each captain: the confirmation already names the team that joined.
         notifyConfirmed(game);
         // The chat opens with this confirmation, so it opens with the story of it.
         gameMessageService.systemMessage(game, GameMessage.EVENT_GAME_CONFIRMED, null);
@@ -526,7 +521,7 @@ public class TeamGameService {
         }
         if (!toReturn.isEmpty()) {
             Game game = gameTeamRepository.findById(gameTeamId).orElseThrow().getGame();
-            notifyCancelled(game, "Raqib jamoaning to'lovini yechib bo'lmadi, o'yin bekor qilindi. To'lov to'liq qaytariladi.");
+            notifyEnded(game, BookingNotices.Ended.CAPTURE_FAILED);
         }
         return JoinState.UNDONE;
     }
@@ -600,7 +595,8 @@ public class TeamGameService {
             if (waiting) {
                 // The timeout job would have refunded this team within the
                 // minute; racing it by hand must not cost them their money.
-                endWaitingGame(game, "cancelled_not_filled", "No opponent was found in time", userId);
+                endWaitingGame(game, "cancelled_not_filled", "No opponent was found in time", userId,
+                        BookingNotices.Ended.NOT_FILLED);
                 return;
             }
             // Nobody can replace them in time, so the game is over: the leaver
@@ -608,7 +604,9 @@ public class TeamGameService {
             paymentService.keepAllTeamPayments(leaving.getId());
             releaseTeam(leaving, now);
             endWaitingGame(game, "cancelled_not_filled",
-                    "The opponent cancelled too close to kick-off", userId);
+                    "The opponent cancelled too close to kick-off", userId, BookingNotices.Ended.OPPONENT_LATE);
+            UUID leaverId = leaving.getLeader().getId();
+            safeNotify(() -> notificationService.teamGameYouLeft(leaverId, game, false));
             log.info("Confirmed team game ended: gameId={} leaverForfeited=true", game.getId());
             return;
         }
@@ -625,7 +623,8 @@ public class TeamGameService {
             String oldStatus = game.getStatus();
             game.setStatus("cancelled_by_creator");
             gameRepository.save(game);
-            notifyCancelled(game, "Игра отменена создателем.");
+            UUID leaverId = leaving.getLeader().getId();
+            safeNotify(() -> notificationService.teamGameYouLeft(leaverId, game, refundable));
             auditService.record(AuditEntry.player(userId, AuditAction.GAME_CANCELLED)
                     .entity(AuditEntityType.GAME, game.getId(), AuditLabels.game(game))
                     .change("status", oldStatus, game.getStatus())
@@ -650,7 +649,7 @@ public class TeamGameService {
             return 0L; // already cancelled or played: nothing to give back twice
         }
         game.setBookingId(null);
-        return endWaitingGame(game, "cancelled_slot_taken", reason);
+        return endWaitingGame(game, "cancelled_slot_taken", reason, BookingNotices.Ended.PITCH_UNAVAILABLE);
     }
 
     /**
@@ -681,16 +680,38 @@ public class TeamGameService {
     /** Ends a game nobody can play and gives every team still in it everything back. SYSTEM. */
     @Transactional
     public long endWaitingGame(Game game, String cancelStatus, String reason) {
-        return endWaitingGame(game, cancelStatus, reason, null);
+        BookingNotices.Ended why = "cancelled_slot_taken".equals(cancelStatus)
+                ? BookingNotices.Ended.SLOT_TAKEN : BookingNotices.Ended.NOT_FILLED;
+        return endWaitingGame(game, cancelStatus, reason, null, why);
+    }
+
+    /** As above, with the reason the captains are told ({@code why}). SYSTEM. */
+    @Transactional
+    public long endWaitingGame(Game game, String cancelStatus, String reason, BookingNotices.Ended why) {
+        return endWaitingGame(game, cancelStatus, reason, null, why);
     }
 
     /**
      * As above, but ended by a leader's own cancellation when {@code cancelledBy} is set:
      * then it is that player's GAME_CANCELLED, not the system's GAME_AUTO_CANCELLED.
      */
-    private long endWaitingGame(Game game, String cancelStatus, String reason, UUID cancelledBy) {
+    private long endWaitingGame(Game game, String cancelStatus, String reason, UUID cancelledBy,
+                                BookingNotices.Ended why) {
+        // The captains still in it, read before endGame takes their teams out.
+        List<UUID> leaders = gameTeamRepository.findByGameIdAndStatus(game.getId(), GameTeam.Status.ACTIVE)
+                .stream().map(entry -> entry.getLeader().getId()).toList();
         long given = endGame(game, cancelStatus, reason, cancelledBy);
-        notifyCancelled(game, reason);
+        for (UUID leaderId : leaders) {
+            // The captain who ended it by leaving hears that they left (everything comes back
+            // here); every other captain hears why the game is off.
+            safeNotify(() -> {
+                if (leaderId.equals(cancelledBy)) {
+                    notificationService.teamGameYouLeft(leaderId, game, true);
+                } else {
+                    notificationService.teamGameEnded(leaderId, game, why);
+                }
+            });
+        }
         log.info("Team game ended: gameId={} status={} reason={} givenBack={}",
                 game.getId(), cancelStatus, reason, given);
         return given;
@@ -1305,7 +1326,7 @@ public class TeamGameService {
             booking.setCancelledAt(OffsetDateTime.now(ZoneOffset.UTC));
             booking.setCancellationReason(reason);
             bookingRepository.save(booking);
-            notifyOwner(game, "Слот освободился: одна из команд отменила игру.");
+            notifyOwner(game);
         });
         game.setBookingId(null);
     }
@@ -1330,16 +1351,10 @@ public class TeamGameService {
 
         for (GameTeam staying : gameTeamRepository.findByGameIdAndStatus(game.getId(), GameTeam.Status.ACTIVE)) {
             UUID leaderId = staying.getLeader().getId();
-            safeNotify(() -> notificationService.notify(leaderId, Notification.Type.GAME_OPPONENT_LEFT,
-                    "Raqib bekor qildi", OPPONENT_LEFT,
-                    Notification.ReferenceType.GAME, game.getId()));
+            safeNotify(() -> notificationService.teamGameOpponentLeft(leaderId, game));
         }
         UUID leaverId = leaving.getLeader().getId();
-        String leaverMessage = refunded
-                ? "Siz o'yinni bekor qildingiz. To'lovingiz to'liq qaytarildi."
-                : "Siz o'yinni bekor qildingiz. Bekor qilish muddati o'tgani uchun to'lov qaytarilmaydi.";
-        safeNotify(() -> notificationService.notify(leaverId, Notification.Type.GAME_CANCELLED,
-                "Игра отменена", leaverMessage, Notification.ReferenceType.GAME, game.getId()));
+        safeNotify(() -> notificationService.teamGameYouLeft(leaverId, game, refunded));
 
         auditService.record(AuditEntry.player(userId, AuditAction.GAME_OPPONENT_LEFT)
                 .entity(AuditEntityType.GAME, game.getId(), AuditLabels.game(game))
@@ -1354,13 +1369,12 @@ public class TeamGameService {
         return refunded ? "Cancelled in time: everything back" : "Cancelled after the deadline: nothing back";
     }
 
-    private void notifyOwner(Game game, String message) {
+    private void notifyOwner(Game game) {
         if (game.getStadium().getOwner() == null) {
             return;
         }
         UUID ownerId = game.getStadium().getOwner().getId();
-        safeNotify(() -> notificationService.notify(ownerId, Notification.Type.BOOKING_CANCELLED,
-                "Слот освободился", message, Notification.ReferenceType.GAME, game.getId()));
+        safeNotify(() -> notificationService.teamGameSlotFreed(ownerId, game));
     }
 
     /** True once a game can no longer move: played, or already cancelled. */
@@ -1430,23 +1444,27 @@ public class TeamGameService {
         }
     }
 
-    private void notifyCancelled(Game game, String message) {
+    /** Every captain the game ever had hears why it is off (a team just undone included). */
+    private void notifyEnded(Game game, BookingNotices.Ended why) {
         for (GameTeam entry : gameTeamRepository.findByGameId(game.getId())) {
             if (entry.getLeader() == null) {
                 continue;
             }
             UUID leaderId = entry.getLeader().getId();
-            safeNotify(() -> notificationService.notify(leaderId, Notification.Type.GAME_CANCELLED,
-                    "Игра отменена", message, Notification.ReferenceType.GAME, game.getId()));
+            safeNotify(() -> notificationService.teamGameEnded(leaderId, game, why));
         }
     }
 
+    /** Each captain: "Oʻyin tasdiqlandi!", with the other team's name and what their own team owes. */
     private void notifyConfirmed(Game game) {
-        String message = "O'yin «" + game.getStadium().getName() + "» maydonida tasdiqlandi.";
-        for (GameTeam entry : gameTeamRepository.findByGameIdAndStatus(game.getId(), GameTeam.Status.ACTIVE)) {
+        List<GameTeam> active = gameTeamRepository.findByGameIdAndStatus(game.getId(), GameTeam.Status.ACTIVE);
+        for (GameTeam entry : active) {
+            String opponent = active.stream()
+                    .filter(other -> other != entry && other.getTeam() != null)
+                    .map(other -> other.getTeam().getName())
+                    .findFirst().orElse(null);
             UUID leaderId = entry.getLeader().getId();
-            safeNotify(() -> notificationService.notify(leaderId, Notification.Type.GAME_CONFIRMED,
-                    "Игра подтверждена", message, Notification.ReferenceType.GAME, game.getId()));
+            safeNotify(() -> notificationService.teamGameConfirmed(leaderId, game, entry, opponent));
         }
     }
 

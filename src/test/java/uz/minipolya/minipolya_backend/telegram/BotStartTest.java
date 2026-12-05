@@ -24,6 +24,15 @@ class BotStartTest {
 
     private static final long TG = 5001L;
 
+    /** The Uzbek /start banner caption: the same for a new user and a returning one. */
+    static final String UZ_BANNER = "Assalomu alaykum! 👋\n\n"
+            + "Futbol uchun kerakli hamma narsa MiniPolya da! ⚽️\n\n"
+            + "Maydonlarni toping, bo'sh vaqtlarni ko'ring va onlayn band qiling 🏟\n\n"
+            + "O'yin uchun sherik yoki raqib jamoa topish ham mumkin! 🤝\n\n"
+            + "Savollaringiz bo'lsa:\n"
+            + "📩 @minipolya_admin\n\n"
+            + "Quyidagi tugmani bosing 🔽";
+
     private final BotFixture bot = new BotFixture();
     private final AuthService authService = mock(AuthService.class);
     private TelegramBotFlow flow;
@@ -41,44 +50,39 @@ class BotStartTest {
             + "Boʻsh vaqtni tanlang, karta bilan toʻlang, jamoangizga raqib toping.";
 
     @Test
-    void withoutAPhoneStartOnlyWelcomesAndOpensTheMiniAppNeverAskingForThePhone() {
+    void withoutAPhoneTheBannerIsTheOnlyMessageAndDoesNotAskForIt() {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         verify(authService).findOrCreateFromTelegram(argThat(data -> data.telegramId() == TG
                 && "Ali".equals(data.firstName())));
         assertThat(bot.sent()).hasSize(1);
-        BotFixture.Call banner = bot.last();
+        BotFixture.Call banner = bot.sent().getFirst();
         assertThat(banner.method()).isEqualTo("sendPhoto");
-        assertThat(banner.text()).isEqualTo(WELCOME_UZ);
+        assertThat(banner.text()).isEqualTo(UZ_BANNER);
         assertThat(banner.params()).containsEntry("parse_mode", "HTML");
         assertThat(banner.webAppUrl()).isEqualTo(BotFixture.MINIAPP);
-        assertThat(banner.markup().toString()).contains("⚽ Ilovani ochish");
-        assertThat(bot.sent()).noneMatch(BotFixture.Call::asksForContact);
+        assertThat(banner.asksForContact()).isFalse();
     }
 
     @Test
-    void theSharePhoneDeepLinkAsksForTheContactWithAOneTimeKeyboard() {
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone"));
+    void theBannerHasOpenThenAddStadiumAndHelpButtons() {
+        bot.properties.getBot().setSupportUsername("@minipolya_admin");
 
-        assertThat(bot.sent()).hasSize(1);
-        BotFixture.Call call = bot.last();
-        assertThat(call.method()).isEqualTo("sendMessage");
-        assertThat(call.text()).isEqualTo(
-                "Bron qilish uchun telefon raqamingiz kerak. Pastdagi «📱 Raqamni ulashish» tugmasini bosing 👇");
-        assertThat(call.markup()).containsEntry("resize_keyboard", true)
-                .containsEntry("one_time_keyboard", true)
-                .containsEntry("input_field_placeholder", "Pastdagi tugmani bosing")
-                .containsEntry("keyboard", List.of(List.of(
-                        java.util.Map.of("text", "📱 Raqamni ulashish", "request_contact", true))));
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
+
+        assertThat(bot.last().markup()).isEqualTo(java.util.Map.of("inline_keyboard", List.of(
+                List.of(java.util.Map.of("text", "⚽ MiniPolya'ni ochish",
+                        "web_app", java.util.Map.of("url", BotFixture.MINIAPP))),
+                List.of(java.util.Map.of("text", "🏟 Maydon qoʻshish",
+                                "web_app", java.util.Map.of("url", BotFixture.MINIAPP + "?startapp=add_stadium")),
+                        java.util.Map.of("text", "📞 Yordam", "url", "https://t.me/minipolya_admin")))));
     }
 
     @Test
-    void theSharePhoneDeepLinkAlsoWorksForAUserWhoAlreadyHasAPhone() {
-        user.setPhone("+998901234558");
+    void withoutASupportUsernameThereIsNoHelpButton() {
+        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone"));
-
-        assertThat(bot.last().asksForContact()).isTrue();
+        assertThat(bot.last().markup().toString()).contains("🏟 Maydon qoʻshish").doesNotContain("📞 Yordam");
     }
 
     @Test
@@ -90,7 +94,7 @@ class BotStartTest {
     }
 
     @Test
-    void withoutAMiniAppUrlTheTextGoesOutWithNoButton() {
+    void withoutAMiniAppUrlTheBannerGoesOutWithNoButton() {
         bot.properties.getBot().setMiniappUrl("");
 
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
@@ -107,7 +111,7 @@ class BotStartTest {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         assertThat(bot.sent()).hasSize(1);
-        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+        assertThat(bot.last().text()).isEqualTo(UZ_BANNER);
         assertThat(bot.last().markup()).isNull();
     }
 
@@ -120,7 +124,8 @@ class BotStartTest {
         assertThat(bot.sent()).hasSize(1);
         BotFixture.Call call = bot.last();
         assertThat(call.method()).isEqualTo("sendPhoto");
-        assertThat(call.text()).isEqualTo(WELCOME_UZ);
+        assertThat(call.text()).isEqualTo(UZ_BANNER);
+        assertThat(call.markup().toString()).contains("⚽ MiniPolya'ni ochish");
         assertThat(call.webAppUrl()).isEqualTo(BotFixture.MINIAPP);
     }
 
@@ -156,10 +161,14 @@ class BotStartTest {
     }
 
     @Test
-    void theFirstNameIsEscapedForHtml() {
+    void noBannerCarriesTheTelegramName() {
+        // The caption is the same for everyone, in every language: nothing a user typed into
+        // their Telegram name reaches the HTML.
+        user.setLanguage("ru");
+
         flow.onMessage(BotFixture.message(TG, "<b>Ali</b> & Co", "/start"));
 
-        assertThat(bot.sent().getFirst().text()).startsWith("<b>Assalomu alaykum, &lt;b&gt;Ali&lt;/b&gt; &amp; Co!</b>");
+        assertThat(bot.sent().getFirst().text()).startsWith("Здравствуйте! 👋").doesNotContain("Ali");
     }
 
     @Test
@@ -187,30 +196,8 @@ class BotStartTest {
         assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
     }
 
-    @Test
-    void theSharePhoneRequestIsInTheTelegramAppsLanguageToo() {
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone", "ru"));
-        assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
-    }
-
-    @Test
-    void aLanguageTheUserChoseBeatsTheTelegramApps() {
-        user.setLanguage("ru");
-        user.setLanguageChosenAt(java.time.OffsetDateTime.now());
-
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "en"));
-        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Ali!</b>");
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start share_phone", "en"));
-        assertThat(bot.last().text()).startsWith("Для бронирования нужен ваш номер телефона");
-    }
-
-    @Test
-    void choosingUzbekCountsTooAndIsKeptOverARussianTelegram() {
-        user.setLanguage("uz");
-        user.setLanguageChosenAt(java.time.OffsetDateTime.now());
-
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start", "ru"));
-        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+        assertThat(bot.sent().getFirst().text()).startsWith("Здравствуйте! 👋");
+        assertThat(bot.last().markup().toString()).contains("⚽ Открыть MiniPolya", "🏟 Добавить стадион");
     }
 
     @Test
@@ -235,7 +222,8 @@ class BotStartTest {
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
         assertThat(bot.last().method()).isEqualTo("sendMessage");
-        assertThat(bot.last().text()).isEqualTo(WELCOME_UZ);
+        assertThat(bot.last().text()).isEqualTo(UZ_BANNER);
+        assertThat(bot.last().webAppUrl()).isEqualTo(BotFixture.MINIAPP);
     }
 
     @Test

@@ -13,9 +13,7 @@ import uz.minipolya.minipolya_backend.repository.NotificationRepository;
 import uz.minipolya.minipolya_backend.service.NotificationService;
 
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,8 +27,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReminderJob {
 
-    private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final BookingRepository bookingRepository;
     private final NotificationRepository notificationRepository;
@@ -48,25 +44,24 @@ public class ReminderJob {
                     Notification.ReferenceType.BOOKING, booking.getId(), Notification.Type.BOOKING_REMINDER)) {
                 continue; // already reminded for this booking
             }
-            String localTime = booking.getStartsAt().atZoneSameInstant(TASHKENT).format(TIME);
-            String message = "Напоминание: у вас бронь в «" + booking.getStadium().getName()
-                    + "» сегодня в " + localTime + ".";
-
-            if (booking.getUser() != null) {
-                safeNotify(booking.getUser().getId(), booking.getId(), message);
+            UUID bookerId = booking.getUser() != null ? booking.getUser().getId() : null;
+            if (bookerId != null) {
+                safeNotify(bookerId, booking, true);
             }
             if (booking.getGameId() != null) {
                 for (GameParticipant participant : participantRepository.findByGameId(booking.getGameId())) {
-                    safeNotify(participant.getUser().getId(), booking.getId(), message);
+                    UUID playerId = participant.getUser().getId();
+                    if (!playerId.equals(bookerId)) {
+                        safeNotify(playerId, booking, false);
+                    }
                 }
             }
         }
     }
 
-    private void safeNotify(UUID userId, UUID bookingId, String message) {
+    private void safeNotify(UUID userId, Booking booking, boolean booker) {
         try {
-            notificationService.notify(userId, Notification.Type.BOOKING_REMINDER, "Напоминание о брони",
-                    message, Notification.ReferenceType.BOOKING, bookingId);
+            notificationService.bookingReminder(userId, booking, booker);
         } catch (Exception ex) {
             log.warn("Reminder notification failed for user {}: {}", userId, ex.toString());
         }

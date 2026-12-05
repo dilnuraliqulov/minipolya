@@ -4,10 +4,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
+import uz.minipolya.minipolya_backend.telegram.BookingNotices.Notice;
 import uz.minipolya.minipolya_backend.telegram.TelegramApi;
 import uz.minipolya.minipolya_backend.telegram.TelegramApiException;
 import uz.minipolya.minipolya_backend.telegram.TelegramKeyboards;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +52,35 @@ public class TelegramBotService {
             params.put("reply_markup", replyMarkup);
         }
         return telegramApi.call("sendMessage", params);
+    }
+
+    /**
+     * A notification with its buttons: as a photo with the text as its caption when it has a
+     * photo, else as a message. A photo Telegram refuses (or that cannot be read) falls back
+     * to the text alone. @return true if Telegram accepted it.
+     */
+    public boolean sendNotice(Long telegramChatId, Notice notice) {
+        if (telegramChatId == null || !telegramApi.isActive()) {
+            log.info("[telegram] bot inactive, not sent to chat {}", telegramChatId);
+            return false;
+        }
+        if (notice.photo() != null) {
+            try {
+                byte[] bytes = Files.readAllBytes(notice.photo());
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("chat_id", telegramChatId);
+                params.put("caption", notice.html());
+                params.put("parse_mode", "HTML");
+                if (notice.replyMarkup() != null) {
+                    params.put("reply_markup", notice.replyMarkup());
+                }
+                telegramApi.upload("sendPhoto", params, "photo", bytes, notice.photo().getFileName().toString());
+                return true;
+            } catch (IOException | TelegramApiException ex) {
+                log.warn("[telegram] sendPhoto to chat {}: {}; sending the text alone", telegramChatId, ex.getMessage());
+            }
+        }
+        return trySend(telegramChatId, notice.html(), notice.replyMarkup());
     }
 
     /** Replaces the text (and inline keyboard) of a message the bot sent. */
