@@ -119,3 +119,5 @@ databaseChangeLog:
       file: db/changelog/changes/059-phone-verified-only-shared.sql
   - include:
       file: db/changelog/changes/060-language-chosen-at.sql
+  - include:
+      file: db/changelog/changes/061-team-invite-sharing.sql

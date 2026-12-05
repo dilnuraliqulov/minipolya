@@ -27,6 +27,9 @@ public class TeamDetailResponse {
     /** {@code havaskor} / {@code orta} / {@code professional}; absent when the team has none yet. */
     private TeamLevel level;
 
+    /** Members may see and share the invite link too; only the leader renews it. */
+    private boolean membersCanInvite;
+
     /** How many team games this team has played: confirmed games whose hour has started. */
     private Integer gamesPlayed;
 

@@ -75,6 +75,11 @@ final class BotFixture {
     final TelegramBotService botService = new TelegramBotService(api);
     final TelegramBanner banner = new TelegramBanner(api, botService, values);
     final TelegramClients clients = new TelegramClients(java.time.Clock.systemUTC());
+    /** Team invites in /start team_<code>: mocked unless a test gives a real one. */
+    uz.minipolya.minipolya_backend.service.TeamService teamService =
+            mock(uz.minipolya.minipolya_backend.service.TeamService.class);
+    final uz.minipolya.minipolya_backend.service.InviteRateLimiter inviteLimiter =
+            new uz.minipolya.minipolya_backend.service.InviteRateLimiter(java.time.Clock.systemUTC());
 
     private long nextMessageId = 100;
 
@@ -94,7 +99,7 @@ final class BotFixture {
     }
 
     TelegramBotFlow flow(AuthService authService, UserService userService) {
-        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties, clients);
+        return new TelegramBotFlow(authService, userService, botService, banner, texts, properties, clients, teamService, inviteLimiter);
     }
 
     /** Every Bot API call so far, in order (uploads included), sends only. */

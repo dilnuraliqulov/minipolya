@@ -292,7 +292,7 @@ class TeamServiceTest {
         Team team = Team.builder().id(TEAM_ID).leader(user(OWNER_ID, "Owner")).name("Dragons").build();
         when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team));
 
-        assertThatThrownBy(() -> teamService.updateLevel(LEADER_ID, TEAM_ID,
+        assertThatThrownBy(() -> teamService.update(LEADER_ID, TEAM_ID,
                 UpdateTeamRequest.builder().level("orta").build()))
                 .isInstanceOf(ForbiddenException.class);
 
@@ -307,7 +307,7 @@ class TeamServiceTest {
         when(teamRepository.save(any(Team.class))).thenAnswer(inv -> inv.getArgument(0));
         when(teamMapper.toDetailResponse(any(Team.class))).thenReturn(new TeamDetailResponse());
 
-        teamService.updateLevel(LEADER_ID, TEAM_ID,
+        teamService.update(LEADER_ID, TEAM_ID,
                 UpdateTeamRequest.builder().level("professional").build());
 
         assertThat(team.getLevel()).isEqualTo(TeamLevel.PROFESSIONAL);
@@ -330,7 +330,7 @@ class TeamServiceTest {
         when(teamRepository.save(any(Team.class))).thenAnswer(inv -> inv.getArgument(0));
         when(teamMapper.toDetailResponse(any(Team.class))).thenReturn(new TeamDetailResponse());
 
-        teamService.updateLevel(LEADER_ID, TEAM_ID, UpdateTeamRequest.builder().level("orta").build());
+        teamService.update(LEADER_ID, TEAM_ID, UpdateTeamRequest.builder().level("orta").build());
 
         assertThat(Audited.entries(auditService, AuditAction.TEAM_LEVEL_CHANGED)).isEmpty();
     }

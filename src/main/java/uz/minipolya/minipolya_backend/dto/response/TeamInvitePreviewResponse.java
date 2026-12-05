@@ -17,4 +17,11 @@ public class TeamInvitePreviewResponse {
 
     @JsonProperty("isMember")
     private boolean member;
+
+    /** The caller leads this team: the app opens the team page instead of a join screen. */
+    @JsonProperty("isLeader")
+    private boolean leader;
+
+    /** The leader's first name only (their own, else the first word of their name). */
+    private String leaderFirstName;
 }

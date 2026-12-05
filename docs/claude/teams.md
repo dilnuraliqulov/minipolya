@@ -7,7 +7,7 @@
 ## Teams
 
 A team has one leader (who also holds a `team_members` row, role `leader`) and members;
-`TeamService`. There is no team size limit.
+`TeamService`. There is no team size limit, and a user may belong to several teams.
 
 ### The level (changeset 054)
 
@@ -51,23 +51,43 @@ never counts anything of its own:
 The leader adds a member by user id
 (`POST /api/teams/{id}/members`, already a member → 400), or shares an **invite link**
 (R32, changeset 043 `teams.invite_code`, unique, null until first asked for):
+`https://t.me/<bot>/<app>?startapp=team_<code>`. The code is 128 random bits, base64url,
+22 characters — fits Telegram's start parameter (`[A-Za-z0-9_-]`, 64 at most) and cannot be
+guessed. It carries no team or user id. **It never expires**, so there is no `INVITE_EXPIRED`.
+There is **no team size limit** (no `TEAM_FULL`) and **a user may be in several teams**.
 
 | Endpoint | Who | Answer |
 |---|---|---|
-| `GET /api/teams/{id}/invite` | leader | `{ code }` — created on first request: 128 random bits, base64url, 22 chars |
-| `POST /api/teams/{id}/invite` | leader | `{ code }`, "Invite link renewed" — a new code; links with the old one stop working |
-| `GET /api/teams/invite/{code}` | anyone signed in | `{ team: TeamResponse, isMember }`; unknown code 404 "Invite not found" |
-| `POST /api/teams/join` `{ code }` (`@NotBlank`) | anyone signed in | `TeamDetailResponse`, "Joined team" — added as a `member` through the same code path as add-member; 404 "Invite not found"; already a member **409** "User is already a member of this team" |
+| `GET /api/teams/{id}/invite` | leader; a member when `membersCanInvite` | `{ code }` — created on first request |
+| `POST /api/teams/{id}/invite/regenerate` (also `POST /api/teams/{id}/invite`) | leader only | `{ code }`, "Invite link renewed" — a new code; the old link stops working **at once** (look-up is by the current code). Audited `TEAM_INVITE_REGENERATED` |
+| `PATCH /api/teams/{id}` `{ "membersCanInvite": true }` | leader | members may see and share the link (changeset 061, default off); audited `TEAM_INVITE_SHARING_CHANGED`. Only the leader ever renews |
+| `GET /api/teams/invite/{code}` | anyone signed in | `{ team: TeamResponse, isMember, isLeader, leaderFirstName }` — public team info only (name, level, member count), never a phone |
+| `POST /api/teams/invite/{code}/join` (also `POST /api/teams/join` `{ code }`) | anyone signed in, **no phone needed** | `TeamDetailResponse`, "Joined team" — added as a `member`. Audited `TEAM_JOINED_BY_INVITE`; the leader is told (`team_member_joined` notification, in the app and by the bot: "<first name> jamoangizga qoʻshildi", in the leader's language) |
 
-Non-leader on the invite endpoints → 403 "Only the team leader can perform this action";
-unknown team → 404 "Team not found". The code never appears in a team response. The
-add-member endpoint keeps its 400 for "already a member"; only the join answers 409.
+**Coded errors**: 404 `INVITE_INVALID` "Invite not found" (unknown or renewed code; logged
+`[invite] unknown or renewed code tried by user=…`, never the code); 409 `ALREADY_MEMBER`
+"User is already a member of this team"; 429 `TOO_MANY_ATTEMPTS` (`data.minutesRemaining`).
+Non-leader on the leader-only endpoints → 403 "Only the team leader can perform this
+action"; unknown team → 404 "Team not found". The code never appears in a team response or
+an audit entry. The add-member endpoint keeps its 400 for "already a member".
+
+**Rate limit** (`service/InviteRateLimiter`, in memory): at most **10 look-ups and joins a
+minute per user and per address** (the address is the real client's: the deployed `staging`
+profile trusts Caddy's `X-Forwarded-For`), and per Telegram user for the bot's
+`/start team_<code>`. A refusal is logged with who and where, never the code. Many players
+behind one carrier NAT share an address; raise `MAX_PER_MINUTE` if that ever bites.
+
+**In the bot**: `/start team_<code>` answers with the team's name and a `web_app` button
+"⚽ Jamoaga qoʻshilish" that opens the Mini App on the same join screen
+(`MINIAPP_URL?startapp=team_<code>`); an unknown or renewed code gets "Bu havola endi
+ishlamaydi. Jamoa sardoridan yangisini soʻrang." and the open button. See `telegram-bot.md`.
 
 **Leaving.** `DELETE /api/teams/{id}/members/{userId}` is the leader removing a member **or
 a member leaving of their own accord** — the same row disappears either way, so it is the
 same call. Anyone removing anybody else → 403. The **leader** is never removed this way,
 whoever asks: 400 "The leader cannot be removed; delete the team instead".
 
-The only audited team action is `TEAM_LEVEL_CHANGED` (above); creating, renaming, inviting,
-joining and leaving are not audited.
+Audited team actions: `TEAM_LEVEL_CHANGED` (above), `TEAM_INVITE_REGENERATED`,
+`TEAM_INVITE_SHARING_CHANGED` and `TEAM_JOINED_BY_INVITE`; creating, adding by id and leaving
+are not audited yet.
 

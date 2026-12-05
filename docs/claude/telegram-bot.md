@@ -68,6 +68,10 @@ name from Telegram, language uz; an existing user without a first name gets Tele
   qilish uchun telefon raqamingiz kerak…" with a one-button reply keyboard, "📱 Raqamni
   ulashish" (`request_contact`, resized, one-time, placeholder) — also for a user who already
   has a phone (that is how it is updated).
+- **`/start team_<code>`** (a team invite opened in the bot chat): the team's name and a
+  `web_app` button "⚽ Jamoaga qoʻshilish" that opens the Mini App on the same join screen;
+  an unknown or renewed code says the link no longer works. Rate-limited with the Mini App's
+  invite look-ups; the code is never logged. See `teams.md`.
 - **Deep links**: `/start <payload>` (e.g. `game_<id>` from an invite,
   `t.me/{bot}?start=game_{id}`) — if it is a valid start parameter (`[A-Za-z0-9_-]{1,64}`,
   `StartPayloads.valid`), the open button goes to `MINIAPP_URL?startapp=<payload>`. A

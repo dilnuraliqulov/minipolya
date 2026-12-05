@@ -31,6 +31,8 @@ class TeamInviteTest {
     private TestData data;
     @Autowired
     private TeamRepository teamRepository;
+    @Autowired
+    private uz.minipolya.minipolya_backend.service.InviteRateLimiter inviteRateLimiter;
 
     private User leader;
     private String leaderToken;
@@ -38,6 +40,7 @@ class TeamInviteTest {
 
     @BeforeEach
     void setUp() {
+        inviteRateLimiter.reset();
         leader = data.user("Invite Leader");
         leaderToken = data.bearer(leader);
         team = data.team(leader, "Bars FC");

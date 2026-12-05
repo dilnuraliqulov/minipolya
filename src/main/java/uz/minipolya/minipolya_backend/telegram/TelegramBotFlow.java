@@ -9,6 +9,8 @@ import uz.minipolya.minipolya_backend.dto.request.UpdateUserRequest;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.PhoneTakenException;
 import uz.minipolya.minipolya_backend.service.AuthService;
+import uz.minipolya.minipolya_backend.service.InviteRateLimiter;
+import uz.minipolya.minipolya_backend.service.TeamService;
 import uz.minipolya.minipolya_backend.service.TelegramBotService;
 import uz.minipolya.minipolya_backend.service.UserService;
 import uz.minipolya.minipolya_backend.util.PhoneMask;
@@ -39,6 +41,8 @@ public class TelegramBotFlow {
     static final String LANGUAGE_CALLBACK = "lang:";
     /** {@code t.me/<bot>?start=share_phone}: the Mini App sends the user here for their phone. */
     static final String SHARE_PHONE = "share_phone";
+    /** {@code t.me/<bot>?start=team_<code>}: a team invite opened in the bot chat. */
+    static final String TEAM_INVITE_PREFIX = "team_";
 
     private final AuthService authService;
     private final UserService userService;
@@ -47,6 +51,8 @@ public class TelegramBotFlow {
     private final BotTexts texts;
     private final AppProperties appProperties;
     private final TelegramClients telegramClients;
+    private final TeamService teamService;
+    private final InviteRateLimiter inviteRateLimiter;
 
     public void onMessage(JsonNode message) {
         JsonNode from = message.path("from");
@@ -129,10 +135,37 @@ public class TelegramBotFlow {
             bot.send(chatId, texts.get(language, "share.ask"), askPhoneKeyboard(language));
             return;
         }
+        String invite = StartPayloads.valid(payload).orElse(null);
+        if (invite != null && invite.startsWith(TEAM_INVITE_PREFIX)) {
+            teamInvite(chatId, user, language, invite);
+            return;
+        }
         String startParam = StartPayloads.valid(payload).orElse(null);
         String firstName = TelegramHtml.escape(firstName(user, from));
         banner.send(chatId, texts.get(language, "start.welcome", "firstName", firstName),
                 openButton(language, startParam));
+    }
+
+    /**
+     * {@code /start team_<code>}: the team's name and a button that opens the Mini App on the
+     * same join screen ({@code startapp=team_<code>}). An unknown or renewed code says so and
+     * offers the app. Counted against the same limit as the Mini App's look-ups; the code is
+     * never logged.
+     */
+    private void teamInvite(long chatId, User user, String language, String startParam) {
+        inviteRateLimiter.acquire("tg:" + user.getTelegramId(), "user:" + user.getId());
+        String code = startParam.substring(TEAM_INVITE_PREFIX.length());
+        String teamName = teamService.inviteTeamName(code).orElse(null);
+        if (teamName == null) {
+            log.info("[invite] unknown or renewed code opened in the bot by user={}", user.getId());
+            bot.send(chatId, texts.get(language, "team.invite_invalid"), openButton(language, null));
+            return;
+        }
+        String url = miniAppUrl(startParam);
+        Map<String, Object> button = url == null ? null
+                : TelegramKeyboards.inline(List.of(TelegramKeyboards.webAppButton(
+                        texts.get(language, "button.join_team"), url)));
+        bot.send(chatId, texts.get(language, "team.invite", "team", TelegramHtml.escape(teamName)), button);
     }
 
     // ---- The contact ----
