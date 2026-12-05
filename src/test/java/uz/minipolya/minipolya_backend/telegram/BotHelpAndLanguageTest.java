@@ -87,7 +87,7 @@ class BotHelpAndLanguageTest {
         assertThat(edit.text()).isEqualTo("✅ Язык изменён: Русский");
 
         flow.onMessage(BotFixture.message(tg, "Aziz", "/start"));
-        assertThat(bot.last().text()).startsWith("<b>Здравствуйте, Aziz!</b>");
+        assertThat(bot.last().text()).startsWith("Здравствуйте! 👋");
         assertThat(bot.last().markup().toString()).contains("🏟 Добавить стадион");
 
         flow.onMessage(BotFixture.message(tg, "Aziz", "/help"));

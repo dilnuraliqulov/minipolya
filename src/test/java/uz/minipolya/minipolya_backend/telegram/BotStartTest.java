@@ -27,7 +27,7 @@ class BotStartTest {
     /** The Uzbek /start banner caption: the same for a new user and a returning one. */
     static final String UZ_BANNER = "Assalomu alaykum! 👋\n\n"
             + "Futbol uchun kerakli hamma narsa MiniPolya da! ⚽️\n\n"
-            + "Maydonlarni toping, bo'sh vaqtlarni tanlang va onlayn band qiling 🏟\n\n"
+            + "Maydonlarni toping, bo'sh vaqtlarni ko'ring va onlayn band qiling 🏟\n\n"
             + "O'yin uchun sherik yoki raqib jamoa topish ham mumkin! 🤝\n\n"
             + "Savollaringiz bo'lsa:\n"
             + "📩 @minipolya_admin\n\n"
@@ -156,13 +156,14 @@ class BotStartTest {
     }
 
     @Test
-    void theFirstNameIsEscapedForHtml() {
-        // The Uzbek banner has no name in it; the Russian greeting still does.
+    void noBannerCarriesTheTelegramName() {
+        // The caption is the same for everyone, in every language: nothing a user typed into
+        // their Telegram name reaches the HTML.
         user.setLanguage("ru");
 
         flow.onMessage(BotFixture.message(TG, "<b>Ali</b> & Co", "/start"));
 
-        assertThat(bot.sent().getFirst().text()).startsWith("<b>Здравствуйте, &lt;b&gt;Ali&lt;/b&gt; &amp; Co!</b>");
+        assertThat(bot.sent().getFirst().text()).startsWith("Здравствуйте! 👋").doesNotContain("Ali");
     }
 
     @Test
@@ -171,7 +172,7 @@ class BotStartTest {
 
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
 
-        assertThat(bot.sent().getFirst().text()).startsWith("<b>Здравствуйте, Ali!</b>");
+        assertThat(bot.sent().getFirst().text()).startsWith("Здравствуйте! 👋");
         assertThat(bot.last().markup().toString()).contains("⚽ Открыть MiniPolya", "🏟 Добавить стадион");
     }
 
