@@ -1011,8 +1011,10 @@ You should **not** see `Using generated security password:` — that line is gon
 (`UserDetailsServiceAutoConfiguration` is excluded), along with the phantom `user` account
 it came with.
 
-If `BOT_TOKEN` is a test bot and polling started, you will see the bot register its
-commands and menu button.
+If `BOT_TOKEN` is a test bot and polling started, you will see
+`[telegram] mode=polling, poller started`, then `[telegram] webhook deleted, polling getUpdates`
+and the bot registering its commands and menu button. No `mode=polling` line at all means the
+build is older than the poller fix: the app now refuses to start instead of polling nothing.
 
 **In the Caddy log, the certificate:**
 
@@ -1763,7 +1765,7 @@ docker compose logs backend | grep -i -E "telegram|polling|getUpdates|409" | tai
 
 | What the log says | What it means |
 |---|---|
-| `409 Conflict: terminated by other getUpdates request` | **Two pollers on one bot.** Your local backend is still running, or an old container is. Stop the local one, or give it its own bot (§9.1). |
+| `getUpdates: 409 Conflict — a webhook is set or another process polls this bot` | **Two pollers on one bot.** Your local backend is still running, or an old container is. Stop the local one, or give it its own bot (§9.1). |
 | `401 Unauthorized` | `BOT_TOKEN` is wrong, or the bot was deleted in BotFather. |
 | `MINIAPP_URL is missing or not https` | `SITE_HOST` is wrong in `.env`. Under `staging` this is fatal — the app will not start. |
 | Nothing about Telegram at all | `BOT_TOKEN` is empty. The app refuses to start under `staging` without it; check it actually started: `docker compose ps`. |

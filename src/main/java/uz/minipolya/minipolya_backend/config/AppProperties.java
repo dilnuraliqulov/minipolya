@@ -80,7 +80,7 @@ public class AppProperties {
          * they never message real chats with the token from {@code .env}.
          */
         private boolean enabled = true;
-        /** TELEGRAM_BOT_MODE: {@code webhook} (production) or {@code polling} (dev profile only). */
+        /** TELEGRAM_BOT_MODE: {@code webhook} (production) or {@code polling} ({@code dev} or {@code staging} only). */
         private String mode = "webhook";
         /**
          * TELEGRAM_WEBHOOK_SECRET: Telegram sends it back in {@code X-Telegram-Bot-Api-Secret-Token}
