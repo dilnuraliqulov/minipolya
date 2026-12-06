@@ -16,10 +16,17 @@ by `NotificationService`), which calls the Bot API through `telegram/TelegramApi
   `POST /webhooks/telegram` (public, no JWT). `X-Telegram-Bot-Api-Secret-Token` must equal
   `TELEGRAM_WEBHOOK_SECRET` (constant-time); otherwise **403**, and with no secret set every
   call is 403. Register it with `setWebhook … secret_token=` (see "After the first deploy").
-- **polling** (`TELEGRAM_BOT_MODE=polling`, **`dev` profile only**): `TelegramPolling` calls
-  `deleteWebhook`, then loops on `getUpdates`. `TelegramBotModeGuard` refuses to start with
-  polling outside `dev` — so never in prod — or with any other mode value. Use a separate
-  test bot: polling deletes that bot's webhook.
+- **polling** (`TELEGRAM_BOT_MODE=polling`, **`dev` or `staging` only**): `TelegramPolling`
+  (`@Profile("dev | staging")`) calls `deleteWebhook`, then loops on `getUpdates`.
+  `TelegramBotModeGuard` refuses to start with polling under any other profile — so never in
+  prod — or with any other mode value. `TelegramReceiveMode` refuses to start when the mode
+  is polling but no poller bean exists (the bot would send but silently receive nothing), or
+  webhook with a poller. A failed `getUpdates` is a WARN with a doubling pause (1 s … 60 s);
+  a 409 Conflict deletes the webhook again before retrying. Use a separate test bot: polling
+  deletes that bot's webhook, and two processes must never poll the same bot.
+- **Startup log**: `[telegram] mode=polling, poller started` (or why not: bot not active), or
+  `[telegram] mode=webhook, webhook url host=<host>` from `getWebhookInfo` (a WARN when no
+  webhook is set). Never the token, never more of the URL than its host.
 - Both hand each update to **`TelegramUpdateHandler`**, the one handler. It first claims the
   `update_id` in `telegram_processed_updates` (`INSERT … ON CONFLICT DO NOTHING`, its own
   transaction): a redelivered update never runs twice. A failure while handling is logged

@@ -111,7 +111,7 @@ forwarded headers — and then every admin shares one 20-attempt budget.
 - `BOT_TOKEN`, `DB_PASSWORD`, `TELEGRAM_WEBHOOK_SECRET`: never in Git, Postman, logs or
   tickets. Under `prod` the app refuses to start without a valid webhook secret
   (32–256 of `A-Z a-z 0-9 _ -`, e.g. `openssl rand -hex 32`) and an https `MINIAPP_URL`.
-  `TELEGRAM_BOT_MODE` stays `webhook` (polling refuses to start outside `dev`).
+  `TELEGRAM_BOT_MODE` stays `webhook` (polling refuses to start outside `dev` and `staging`).
 - `SPRING_PROFILES_ACTIVE=prod,atmos`. `FakePaymentProvider` refuses to start under
   `prod`, and the `atmos` profile wires `AtmosPaymentProvider`, which refuses to start
   without `ATMOS_BASE_URL`, `ATMOS_CONSUMER_KEY`, `ATMOS_CONSUMER_SECRET` and
