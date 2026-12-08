@@ -5,10 +5,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import uz.minipolya.minipolya_backend.dto.response.NotificationResponse;
 import uz.minipolya.minipolya_backend.entity.Booking;
@@ -29,17 +30,19 @@ import uz.minipolya.minipolya_backend.telegram.TelegramHtml;
 import java.time.LocalDate;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Creates in-app notifications and best-effort pushes them via Telegram.
  *
- * <p>{@link #notify} runs in its own transaction (REQUIRES_NEW) so a
- * notification failure, caught by callers, never poisons the business
- * transaction that triggered it.
+ * <p>Every message is saved and sent <em>after</em> the business transaction that triggered it
+ * commits, in a transaction of its own (see {@link #afterCommit}): a notification failure never
+ * poisons that transaction, nothing is sent for work that rolled back, and no second database
+ * connection is taken while the caller holds row locks.
  *
  * <p>The booking messages ({@link #bookingConfirmed} …) are written in the user's language by
  * {@link BookingNotices}, with buttons and, for a confirmation, the stadium's photo. They read
- * the booking first, in the caller's transaction, then save and send in a new one, like
+ * the booking first, in the caller's transaction, then save and send after its commit, like
  * {@link #notify}. The other messages are still Russian.
  */
 @Slf4j
@@ -54,37 +57,83 @@ public class NotificationService {
     private final BookingNotices bookingNotices;
     private final PlatformTransactionManager transactionManager;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /**
+     * Saves a notification and pushes it via Telegram — after the caller's transaction commits
+     * (see {@link #afterCommit}); at once when there is none. A failure is logged, never thrown.
+     *
+     * @return the saved notification when sent at once; null when it waits for the commit or
+     *         the user does not exist
+     */
     public Notification notify(UUID userId, Notification.Type type, String title, String message,
                                Notification.ReferenceType referenceType, UUID referenceId) {
-        User user = userRepository.findById(userId).orElse(null);
-        if (user == null) {
-            log.warn("Skipping notification for missing user {}", userId);
+        return afterCommit("notification " + type, () -> inNewTransaction(() -> {
+            User user = userRepository.findById(userId).orElse(null);
+            if (user == null) {
+                log.warn("Skipping notification for missing user {}", userId);
+                return null;
+            }
+
+            Notification notification = notificationRepository.save(Notification.builder()
+                    .userId(userId)
+                    .type(type)
+                    .title(title)
+                    .message(message)
+                    .referenceType(referenceType)
+                    .referenceId(referenceId)
+                    .build());
+
+            if (user.getTelegramId() != null) {
+                try {
+                    boolean sent = telegramBotService.sendMessage(user.getTelegramId(), format(title, message));
+                    if (sent) {
+                        notification.setSentViaTelegram(true);
+                        notificationRepository.save(notification);
+                    }
+                } catch (Exception ex) {
+                    // A failed push must not fail the notification (user may have blocked the bot).
+                    log.warn("Telegram push failed for user {}: {}", userId, ex.toString());
+                }
+            }
+            return notification;
+        }));
+    }
+
+    /**
+     * Runs {@code work} once the caller's transaction has committed, or at once when there is
+     * none. Deferred, a notification never asks for a second database connection while the
+     * caller holds row locks (ten parallel taps waiting on one lock would otherwise starve the
+     * pool), is never sent for work that rolled back, and never turns a committed request into
+     * an error: anything it throws is logged here.
+     *
+     * @return what {@code work} returned when it ran at once; null when deferred or failed
+     */
+    private <T> T afterCommit(String what, Supplier<T> work) {
+        Supplier<T> safe = () -> {
+            try {
+                return work.get();
+            } catch (RuntimeException ex) {
+                log.warn("Sending {} failed: {}", what, ex.toString());
+                return null;
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    safe.get();
+                }
+            });
             return null;
         }
+        return safe.get();
+    }
 
-        Notification notification = notificationRepository.save(Notification.builder()
-                .userId(userId)
-                .type(type)
-                .title(title)
-                .message(message)
-                .referenceType(referenceType)
-                .referenceId(referenceId)
-                .build());
-
-        if (user.getTelegramId() != null) {
-            try {
-                boolean sent = telegramBotService.sendMessage(user.getTelegramId(), format(title, message));
-                if (sent) {
-                    notification.setSentViaTelegram(true);
-                    notificationRepository.save(notification);
-                }
-            } catch (Exception ex) {
-                // A failed push must not fail the notification (user may have blocked the bot).
-                log.warn("Telegram push failed for user {}: {}", userId, ex.toString());
-            }
-        }
-        return notification;
+    /** A transaction of its own: after a commit, the caller's is finished. */
+    private <T> T inNewTransaction(Supplier<T> work) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx.execute(status -> work.get());
     }
 
     // ---- Booking messages, in the user's language ----
@@ -157,18 +206,21 @@ public class NotificationService {
         }
     }
 
-    /** Saves the message in the user's language and pushes it, in a transaction of its own. */
+    /**
+     * Writes the message in the user's language now, in the caller's transaction (so the
+     * booking it reads is still at hand); saves and pushes it after the commit, in a
+     * transaction of its own (see {@link #afterCommit}).
+     */
     private void deliver(UUID userId, Notification.Type type, Notification.ReferenceType referenceType,
                          UUID referenceId, Function<String, Notice> content) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        tx.executeWithoutResult(status -> {
-            User user = userRepository.findById(userId).orElse(null);
-            if (user == null) {
-                log.warn("Skipping notification for missing user {}", userId);
-                return;
-            }
-            Notice notice = content.apply(BotTexts.language(user.getLanguage()));
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            log.warn("Skipping notification for missing user {}", userId);
+            return;
+        }
+        Notice notice = content.apply(BotTexts.language(user.getLanguage()));
+        Long telegramId = user.getTelegramId();
+        afterCommit("notification " + type, () -> inNewTransaction(() -> {
             Notification notification = notificationRepository.save(Notification.builder()
                     .userId(userId)
                     .type(type)
@@ -177,9 +229,9 @@ public class NotificationService {
                     .referenceType(referenceType)
                     .referenceId(referenceId)
                     .build());
-            if (user.getTelegramId() != null) {
+            if (telegramId != null) {
                 try {
-                    if (telegramBotService.sendNotice(user.getTelegramId(), notice)) {
+                    if (telegramBotService.sendNotice(telegramId, notice)) {
                         notification.setSentViaTelegram(true);
                         notificationRepository.save(notification);
                     }
@@ -187,7 +239,8 @@ public class NotificationService {
                     log.warn("Telegram push failed for user {}: {}", userId, ex.toString());
                 }
             }
-        });
+            return notification;
+        }));
     }
 
     @Transactional(readOnly = true)

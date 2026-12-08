@@ -2,6 +2,7 @@ package uz.minipolya.minipolya_backend.exception;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -130,11 +131,30 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("Invalid id"));
     }
 
+    /**
+     * A row lock not granted within {@code RowLock.TIMEOUT_MS}: another request is working on
+     * the same payment, booking or team right now. 409 {@code PAYMENT_IN_PROGRESS}, never 500 —
+     * the client refreshes and sees the outcome. (A team's lock answers TEAM_ALREADY_PLAYING
+     * where it is taken.)
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleLockNotGranted(PessimisticLockingFailureException ex) {
+        log.info("Row lock not granted in time: {}", ex.getClass().getSimpleName());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(BookingPaymentConflictException.IN_PROGRESS, LivePaymentConflict.MESSAGE, null));
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
         if (ex.getMessage() != null && ex.getMessage().contains("bookings_no_overlap")) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(ApiResponse.error("Slot is already booked"));
+        }
+        // A second live payment of the same thing (changeset 062): the payment paths turn this
+        // into the same 409 themselves; this catches one that surfaces anywhere else.
+        if (LivePaymentConflict.matches(ex)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(BookingPaymentConflictException.IN_PROGRESS, LivePaymentConflict.MESSAGE, null));
         }
         log.error("Data integrity violation", ex);
         return ResponseEntity.status(HttpStatus.CONFLICT)

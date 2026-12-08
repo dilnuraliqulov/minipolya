@@ -60,7 +60,8 @@ class PhoneShareServiceTest {
     void setUp() {
         AppProperties properties = new AppProperties();
         properties.getBot().setToken(TOKEN);
-        service = new PhoneShareService(new TelegramAuthValidator(properties, json), users, userService, json,
+        service = new PhoneShareService(new TelegramAuthValidator(properties, json, Clock.fixed(NOW, ZoneOffset.UTC)),
+                users, userService, json,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(users.findById(userId)).thenReturn(Optional.of(User.builder().id(userId).telegramId(TG).name("Ali").build()));
         when(userService.getCurrentUser(userId)).thenReturn(UserResponse.builder().phoneVerified(true).build());

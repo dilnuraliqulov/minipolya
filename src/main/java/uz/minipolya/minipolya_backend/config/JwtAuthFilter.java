@@ -83,12 +83,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 return;
             }
 
+            // Rights come from the user as stored now, not from the token's claims: an admin or
+            // owner whose role is taken away loses it on the next request, not when the token expires.
             List<SimpleGrantedAuthority> authorities = new ArrayList<>();
             authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
-            if (jwtProvider.isOwner(token)) {
+            if (user.get().isOwner()) {
                 authorities.add(new SimpleGrantedAuthority("ROLE_OWNER"));
             }
-            if (jwtProvider.isAdmin(token)) {
+            if (user.get().isAdmin()) {
                 authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
             }
 

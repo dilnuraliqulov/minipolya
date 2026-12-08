@@ -254,6 +254,16 @@ public class BookingService {
         if (!"confirmed".equals(booking.getStatus()) && !"completed".equals(booking.getStatus())) {
             throw new BadRequestException("Only a live booking can be paid off");
         }
+        // A remainder whose answer was unclear stays processing and leaves the booking partially
+        // paid: paying again then would charge the card twice. Same rule as retryPayment.
+        boolean remainderTakenOrTaking = paymentService.paymentsOf(bookingId).stream()
+                .filter(p -> p.getPaymentType() == Payment.PaymentType.REMAINDER)
+                .filter(p -> p.getAmount() != null && p.getAmount() > 0)
+                .anyMatch(p -> TAKEN_OR_TAKING.contains(p.getStatus()));
+        if (remainderTakenOrTaking) {
+            throw new BookingPaymentConflictException(BookingPaymentConflictException.IN_PROGRESS,
+                    "A payment for this booking is being processed");
+        }
 
         long remainder = cardPricing.remainingForPlayer(booking);
         SavedCard card = savedCardService.requireOwnedCard(userId, cardId);

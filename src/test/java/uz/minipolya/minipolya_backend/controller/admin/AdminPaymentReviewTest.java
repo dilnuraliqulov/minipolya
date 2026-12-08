@@ -45,13 +45,14 @@ class AdminPaymentReviewTest {
     private String adminToken;
     private User leader;
     private GameTeam sideB;
+    private Stadium stadium;
     private Payment review;
 
     @BeforeEach
     void setUp() {
         adminToken = data.bearer(data.admin("Review Admin"));
         User owner = data.owner("Review Owner");
-        Stadium stadium = data.stadium(owner, "Review Arena");
+        stadium = data.stadium(owner, "Review Arena");
         leader = data.user("Review Leader");
         Game game = data.teamGame(stadium, leader,
                 OffsetDateTime.now(ZoneOffset.UTC).plusDays(2).truncatedTo(ChronoUnit.HOURS));
@@ -60,8 +61,23 @@ class AdminPaymentReviewTest {
     }
 
     private Payment hold(Game game, Payment.Status status) {
+        return hold(game, sideB, status);
+    }
+
+    /**
+     * A hold on a team of its own, in a game of its own: one game team has one live hold
+     * (index uq_payments_gameteam_live), so several live holds need several teams.
+     */
+    private Payment holdOnItsOwnTeam(int hoursLater, Payment.Status status) {
+        Game game = data.teamGame(stadium, leader, OffsetDateTime.now(ZoneOffset.UTC).plusDays(2)
+                .truncatedTo(ChronoUnit.HOURS).plusHours(hoursLater));
+        GameTeam team = data.gameTeam(game, data.team(leader, "Review Team " + hoursLater), GameParticipant.Side.B);
+        return hold(game, team, status);
+    }
+
+    private Payment hold(Game game, GameTeam gameTeam, Payment.Status status) {
         return data.save(Payment.builder()
-                .game(game).gameTeam(sideB).user(leader)
+                .game(game).gameTeam(gameTeam).user(leader)
                 .amount(5_500_000L).ownerAmount(2_961_928L).platformAmount(2_538_072L)
                 .cardFeeExpected(82_500L).commissionPercent(0)
                 .method(Payment.Method.CARD).paymentType(Payment.PaymentType.TEAM_GAME)
@@ -79,11 +95,10 @@ class AdminPaymentReviewTest {
 
     @Test
     void theHeldTabListsEveryHoldStillInPlayWithItsSideAndExpiry() throws Exception {
-        Game game = review.getGame();
-        hold(game, Payment.Status.HELD);
-        hold(game, Payment.Status.CAPTURE_PENDING);
-        hold(game, Payment.Status.RETURN_PENDING);
-        hold(game, Payment.Status.CAPTURED); // settled: not in the tab
+        holdOnItsOwnTeam(2, Payment.Status.HELD);
+        holdOnItsOwnTeam(4, Payment.Status.CAPTURE_PENDING);
+        holdOnItsOwnTeam(6, Payment.Status.RETURN_PENDING);
+        holdOnItsOwnTeam(8, Payment.Status.CAPTURED); // settled: not in the tab
 
         mvc.perform(get("/api/admin/payments").header("Authorization", adminToken)
                         .param("status", "held,capture_pending,return_pending,needs_review"))

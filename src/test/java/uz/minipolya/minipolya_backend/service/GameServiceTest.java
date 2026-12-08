@@ -162,7 +162,7 @@ class GameServiceTest {
     @Test
     void teamGameTakesTheTeamFeeFromPlatformSettings() {
         stubCreate();
-        when(teamRepository.findById(TEAM_A_ID)).thenReturn(Optional.of(
+        when(teamRepository.findForUpdate(TEAM_A_ID)).thenReturn(Optional.of(
                 Team.builder().id(TEAM_A_ID).leader(creator).build()));
         when(platformSettingsService.current()).thenReturn(PlatformSettings.builder()
                 .casualGameServiceFee(700_000L).teamGamePlatformFee(2_500_000L).build());
@@ -326,7 +326,7 @@ class GameServiceTest {
     void createTeamVsTeamPutsCreatorOnSideA() {
         stubCreate();
         Team teamA = Team.builder().id(TEAM_A_ID).name("A").leader(creator).build();
-        when(teamRepository.findById(TEAM_A_ID)).thenReturn(Optional.of(teamA));
+        when(teamRepository.findForUpdate(TEAM_A_ID)).thenReturn(Optional.of(teamA));
         CreateGameRequest req = CreateGameRequest.builder()
                 .stadiumId(STADIUM_ID).type("team_vs_team").maxPlayers(2).startsAt(startAt(18, 1)).duration(1).teamAId(TEAM_A_ID).build();
 

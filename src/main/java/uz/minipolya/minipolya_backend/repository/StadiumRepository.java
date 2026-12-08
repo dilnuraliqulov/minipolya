@@ -22,6 +22,7 @@ public interface StadiumRepository extends JpaRepository<Stadium, UUID>, JpaSpec
 
     /** The row, locked until the transaction ends — so two photo uploads cannot both take the 10th place. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
     @Query("SELECT s FROM Stadium s WHERE s.id = :id")
     Optional<Stadium> findForUpdate(@Param("id") UUID id);
 

@@ -13,6 +13,9 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -35,8 +38,14 @@ public class TelegramAuthValidator {
 
     private static final String HMAC_SHA256 = "HmacSHA256";
 
+    /** Signed initData older than this is refused: a leaked copy must not sign in forever. */
+    static final Duration MAX_AGE = Duration.ofHours(24);
+    /** How far ahead of our clock auth_date may be (clock skew), and no further. */
+    static final Duration MAX_CLOCK_SKEW = Duration.ofSeconds(60);
+
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
     public TelegramUserData validate(String initData) {
         if (initData == null || initData.isBlank()) {
@@ -47,6 +56,7 @@ public class TelegramAuthValidator {
             log.warn("Telegram initData signature mismatch");
             throw new UnauthorizedException("Invalid Telegram signature");
         }
+        requireFresh(params.get("auth_date"));
 
         String userJson = params.get("user");
         if (userJson == null || userJson.isBlank()) {
@@ -72,6 +82,30 @@ public class TelegramAuthValidator {
         }
         String expectedHash = computeHash(buildDataCheckString(params));
         return constantTimeEquals(expectedHash, providedHash) ? params : null;
+    }
+
+    /**
+     * auth_date (seconds since the epoch, signed with the rest) must be within the last
+     * {@link #MAX_AGE} and no more than {@link #MAX_CLOCK_SKEW} ahead of now; missing or
+     * unreadable is refused too. 401 either way.
+     */
+    private void requireFresh(String authDate) {
+        Instant signedAt;
+        try {
+            signedAt = Instant.ofEpochSecond(Long.parseLong(authDate == null ? "" : authDate.trim()));
+        } catch (NumberFormatException ex) {
+            throw new UnauthorizedException("Telegram initData has no valid auth_date");
+        }
+        Instant now = clock.instant();
+        if (signedAt.isBefore(now.minus(MAX_AGE))) {
+            log.info("Telegram initData refused: signed {} ago", Duration.between(signedAt, now));
+            throw new UnauthorizedException("Telegram initData has expired; reopen the Mini App");
+        }
+        if (signedAt.isAfter(now.plus(MAX_CLOCK_SKEW))) {
+            log.warn("Telegram initData refused: auth_date {} s in the future",
+                    Duration.between(now, signedAt).toSeconds());
+            throw new UnauthorizedException("Telegram initData is dated in the future");
+        }
     }
 
     private Map<String, String> parse(String initData) {

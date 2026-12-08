@@ -117,6 +117,11 @@ class TeamGameRemainderTest {
                 .thenReturn(Optional.of(sideA));
         when(gameTeamRepository.findByGameIdAndLeaderIdAndStatus(GAME_ID, LEADER_B_ID, GameTeam.Status.ACTIVE))
                 .thenReturn(Optional.of(sideB));
+        // payRemainder locks the leader's team row (C2).
+        when(gameTeamRepository.findForUpdateByGameIdAndLeaderIdAndStatus(GAME_ID, LEADER_A_ID, GameTeam.Status.ACTIVE))
+                .thenReturn(Optional.of(sideA));
+        when(gameTeamRepository.findForUpdateByGameIdAndLeaderIdAndStatus(GAME_ID, LEADER_B_ID, GameTeam.Status.ACTIVE))
+                .thenReturn(Optional.of(sideB));
         when(gameTeamRepository.findByGameIdAndSideAndStatus(GAME_ID, Side.A, GameTeam.Status.ACTIVE))
                 .thenReturn(Optional.of(sideA));
         when(gameTeamRepository.findByGameIdAndSideAndStatus(GAME_ID, Side.B, GameTeam.Status.ACTIVE))

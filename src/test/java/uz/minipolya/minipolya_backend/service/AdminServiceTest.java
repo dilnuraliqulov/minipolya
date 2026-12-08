@@ -106,7 +106,7 @@ class AdminServiceTest {
         service = new AdminService(userRepository, stadiumRepository, bookingRepository, paymentRepository,
                 gameRepository, ownerApplicationRepository, paymentService,
                 notificationService, auditService, gameService, revenueService, adminStadiumService,
-                ownerLegalDetailsService, adminUserService);
+                ownerLegalDetailsService, adminUserService, java.time.Clock.systemUTC());
     }
 
     /** With the three photos approval needs (D7). */

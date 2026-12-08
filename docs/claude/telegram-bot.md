@@ -9,6 +9,10 @@
 What a user sees in the chat before and after Start, and the buttons that open the Mini
 App. Code in `telegram/`; messages go out through `service/TelegramBotService` (also used
 by `NotificationService`), which calls the Bot API through `telegram/TelegramApi`.
+`NotificationService` saves and sends every notification **after the business transaction
+commits**, in a transaction of its own (at once when there is none): nothing is sent for work
+that rolled back, a failure is logged and never fails the request, and no second database
+connection is taken while row locks are held.
 
 ## Receiving updates
 

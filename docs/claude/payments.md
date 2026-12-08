@@ -221,6 +221,13 @@ operations. Amounts are tiyin; **there is no partial refund anywhere**.
   in the transaction answers with the stale copy). If another transaction has moved it
   meanwhile — refunded it, started giving it back — nothing is sent to the provider. Two
   cancellations at once (player and owner) reverse once (`NoDoubleReverseTest`).
+- **Every row lock gives up after 5 s** (`repository/RowLock`): each `@Lock(PESSIMISTIC_WRITE)`
+  query carries the `jakarta.persistence.lock.timeout` hint (Hibernate: `SET LOCAL
+  lock_timeout`), and `stillAsSeen` sets it around its native `lockStatus` and puts it back. A
+  request that waited longer is answered **409 `PAYMENT_IN_PROGRESS`** (a team's lock: 409
+  `TEAM_ALREADY_PLAYING`), never 500. Without it, a burst of taps queued on one row held every
+  pooled connection while the request holding the lock still needed one
+  (`DoubleTapPaymentRaceTest`, `RowLockTimeoutTest`, `StillAsSeenLockTimeoutTest`).
 - Statuses: `processing` (provider called, answer not in) → `paid` / `held` / `failed`;
   `held` → `captured` or `released`; **`needs_review`** (changeset 056) — a hold whose
   capture or give-back has no clear outcome (see "Reconciliation"), settled only by an admin; a give-back goes through `return_pending` →

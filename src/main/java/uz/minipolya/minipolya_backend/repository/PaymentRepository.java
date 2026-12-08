@@ -53,6 +53,14 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
     /** Whether a booking has a payment in one of these statuses — e.g. a charge still being confirmed. */
     boolean existsByBookingIdAndStatusIn(UUID bookingId, Collection<Payment.Status> statuses);
 
+    /** Whether one team already has a payment of this type on its way or arrived. */
+    boolean existsByGameTeamIdAndPaymentTypeAndStatusIn(UUID gameTeamId, Payment.PaymentType paymentType,
+                                                        Collection<Payment.Status> statuses);
+
+    /** Whether one player already has a payment of this type for this game on its way or arrived. */
+    boolean existsByGameIdAndUserIdAndPaymentTypeAndStatusIn(UUID gameId, UUID userId, Payment.PaymentType paymentType,
+                                                             Collection<Payment.Status> statuses);
+
     List<Payment> findByGameId(UUID gameId);
 
     /**
@@ -72,6 +80,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
 
     /** The row, locked until the transaction ends — so two admins cannot settle one refund twice. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
     @Query("SELECT p FROM Payment p WHERE p.id = :id")
     Optional<Payment> findForUpdate(@Param("id") UUID id);
 
@@ -82,6 +91,17 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
      */
     @Query(value = "SELECT status FROM payments WHERE id = :id FOR UPDATE", nativeQuery = true)
     String lockStatus(@Param("id") UUID id);
+
+    /**
+     * This transaction's {@code lock_timeout} (PostgreSQL's text form, "0" when none). A native
+     * lock such as {@link #lockStatus} takes no query hint; see {@code PaymentService.stillAsSeen}.
+     */
+    @Query(value = "SELECT current_setting('lock_timeout')", nativeQuery = true)
+    String currentLockTimeout();
+
+    /** Sets {@code lock_timeout} until this transaction ends ({@code SET LOCAL}); answers the new value. */
+    @Query(value = "SELECT set_config('lock_timeout', :value, true)", nativeQuery = true)
+    String setLocalLockTimeout(@Param("value") String value);
 
     /** Failed refunds still waiting for an admin: how many, and since when. */
     long countByPaymentTypeAndStatus(Payment.PaymentType paymentType, Payment.Status status);

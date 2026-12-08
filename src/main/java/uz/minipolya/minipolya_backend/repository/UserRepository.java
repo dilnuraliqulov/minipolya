@@ -29,6 +29,7 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      * wrong passwords cannot slip past the lockout counter.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
     @Query("SELECT u FROM User u WHERE LOWER(u.username) = LOWER(:username)")
     Optional<User> findByUsernameForUpdate(@Param("username") String username);
 
