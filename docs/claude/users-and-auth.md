@@ -28,7 +28,13 @@
   App sign-in and every bot message) fills `firstName` from Telegram's `first_name` when the
   user has none — trimmed, cut to 60 — and audits it as `PROFILE_UPDATED`. A first name the
   user set is never overwritten, and the last name is never taken from Telegram. The Mini App
-  asks for a first name only when Telegram had none. Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
+  asks for a first name only when Telegram had none.
+- **The profile photo comes from Telegram too**: the Mini App sign-in keeps `photo_url` from
+  the signed `initData` in `users.photo_url` when it is an `https://t.me/` link (no port, no
+  user info, up to 512 — `AuthService.safePhotoUrl`; anything else is ignored) and differs
+  from the saved one. A sign-in without one (the bot, or a launch where Telegram sends none)
+  keeps the saved link. Only the link is stored, never the image; not audited (the user never
+  sets it). `UserResponse.photoUrl` carries it, absent until Telegram sends one. Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
   phone already saved is accepted (no change), any other value is **400
   `PHONE_NOT_EDITABLE`** — a typed number cannot be verified.
 

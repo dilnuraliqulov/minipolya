@@ -1,0 +1,10 @@
+# Frontend field changes — 2026-12-09: the Telegram profile photo
+
+- `GET /api/users/me` and the sign-in's `user` add **`photoUrl`**: the user's Telegram
+  profile photo, an absolute `https://t.me/...` link (`.jpg` or `.svg`). Absent until Telegram
+  sends one — show the initials then, and also when the image fails to load.
+- It is taken from `photo_url` in the signed `initData` at each Mini App sign-in; only
+  `https://t.me/` links are kept. A launch without one keeps the saved link.
+- The CSP's `img-src` now allows `https://t.me` (`deploy/Caddyfile`); the frontend's
+  `vite.config.ts` preview headers do the same.
+- Migration `063-user-photo-url.sql` adds `users.photo_url VARCHAR(512)`.

@@ -170,7 +170,8 @@ public class TelegramAuthValidator {
                     text(node, "first_name"),
                     text(node, "last_name"),
                     text(node, "username"),
-                    text(node, "language_code")
+                    text(node, "language_code"),
+                    text(node, "photo_url")
             );
         } catch (UnauthorizedException ex) {
             throw ex;

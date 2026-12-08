@@ -143,6 +143,54 @@ class AuthServiceTest {
     }
 
     @Test
+    void keepsTelegramsPhotoLinkWhenItChanges() {
+        String photo = "https://t.me/i/userpic/320/abc.svg";
+        when(telegramAuthValidator.validate("init"))
+                .thenReturn(new TelegramUserData(777L, "Ali", null, "ali", "uz", photo));
+        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").firstName("Ali").build();
+        when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(existing));
+        when(userRepository.save(existing)).thenReturn(existing);
+        when(jwtProvider.generateToken(existing)).thenReturn("jwt-token");
+        when(userMapper.toResponse(existing)).thenReturn(UserResponse.builder().id(USER_ID_5).build());
+
+        authService.authenticateTelegram("init");
+
+        assertThat(existing.getPhotoUrl()).isEqualTo(photo);
+        verify(userRepository).save(existing);
+        verify(auditService, never()).record(any());
+    }
+
+    @Test
+    void aSignInWithoutAPhotoKeepsTheSavedOneAndSavesNothing() {
+        String saved = "https://t.me/i/userpic/320/old.svg";
+        when(telegramAuthValidator.validate("init")).thenReturn(new TelegramUserData(777L, "Ali", null, "ali", "uz"));
+        User existing = User.builder().id(USER_ID_5).telegramId(777L).name("Ali").firstName("Ali").photoUrl(saved).build();
+        when(userRepository.findByTelegramId(777L)).thenReturn(Optional.of(existing));
+        when(jwtProvider.generateToken(existing)).thenReturn("jwt-token");
+        when(userMapper.toResponse(existing)).thenReturn(UserResponse.builder().id(USER_ID_5).build());
+
+        authService.authenticateTelegram("init");
+
+        assertThat(existing.getPhotoUrl()).isEqualTo(saved);
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void keepsOnlyHttpsPhotoLinksOnTelegramsOwnHost() {
+        assertThat(AuthService.safePhotoUrl("https://t.me/i/userpic/320/abc.jpg")).isEqualTo("https://t.me/i/userpic/320/abc.jpg");
+        assertThat(AuthService.safePhotoUrl(null)).isNull();
+        assertThat(AuthService.safePhotoUrl("  ")).isNull();
+        assertThat(AuthService.safePhotoUrl("http://t.me/i/userpic/320/abc.jpg")).isNull();
+        assertThat(AuthService.safePhotoUrl("https://evil.example/i/userpic/320/abc.jpg")).isNull();
+        assertThat(AuthService.safePhotoUrl("https://t.me.evil.example/abc.jpg")).isNull();
+        assertThat(AuthService.safePhotoUrl("https://user@t.me/abc.jpg")).isNull();
+        assertThat(AuthService.safePhotoUrl("https://t.me:8443/abc.jpg")).isNull();
+        assertThat(AuthService.safePhotoUrl("javascript:alert(1)")).isNull();
+        assertThat(AuthService.safePhotoUrl("data:image/svg+xml,<svg/>")).isNull();
+        assertThat(AuthService.safePhotoUrl("https://t.me/" + "a".repeat(600))).isNull();
+    }
+
+    @Test
     void blockedUserCannotSignIn() {
         TelegramUserData data = new TelegramUserData(777L, "Ali", null, "ali", "uz");
         when(telegramAuthValidator.validate("init")).thenReturn(data);

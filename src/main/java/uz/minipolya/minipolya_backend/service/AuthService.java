@@ -17,6 +17,8 @@ import uz.minipolya.minipolya_backend.repository.UserRepository;
 import uz.minipolya.minipolya_backend.util.TelegramAuthValidator;
 import uz.minipolya.minipolya_backend.util.TelegramUserData;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 
 /**
  * Authentication flows. Currently: Telegram Mini App {@code initData} →
@@ -30,6 +32,7 @@ public class AuthService {
     /** Every new user starts in Uzbek, whatever Telegram's language is; they change it themselves. */
     static final String DEFAULT_LANGUAGE = "uz";
     private static final int FIRST_NAME_MAX = 60;
+    private static final int PHOTO_URL_MAX = 512;
 
     private final TelegramAuthValidator telegramAuthValidator;
     private final UserRepository userRepository;
@@ -72,8 +75,43 @@ public class AuthService {
     @Transactional
     public User findOrCreateFromTelegram(TelegramUserData data) {
         return userRepository.findByTelegramId(data.telegramId())
-                .map(user -> fillFirstName(user, data))
+                .map(user -> keepPhoto(fillFirstName(user, data), data))
                 .orElseGet(() -> createFromTelegram(data));
+    }
+
+    /**
+     * Telegram's profile photo link, kept when it is a safe one and has changed. A sign-in
+     * without one (the bot, or a launch where Telegram sends none) keeps the saved link.
+     */
+    private User keepPhoto(User user, TelegramUserData data) {
+        String photo = safePhotoUrl(data.photoUrl());
+        if (photo == null || photo.equals(user.getPhotoUrl())) {
+            return user;
+        }
+        user.setPhotoUrl(photo);
+        return userRepository.save(user);
+    }
+
+    /**
+     * The photo link only when it is https on t.me itself, with no user info or port, and fits
+     * the column; null for anything else. The Mini App shows it in an {@code <img>}, so nothing
+     * but Telegram's own image host is ever stored.
+     */
+    static String safePhotoUrl(String raw) {
+        if (raw == null || raw.isBlank() || raw.length() > PHOTO_URL_MAX) {
+            return null;
+        }
+        try {
+            URI uri = new URI(raw.trim());
+            boolean ok = "https".equals(uri.getScheme())
+                    && "t.me".equals(uri.getHost())
+                    && uri.getRawUserInfo() == null
+                    && uri.getPort() == -1
+                    && uri.getRawPath() != null && uri.getRawPath().startsWith("/");
+            return ok ? uri.toString() : null;
+        } catch (URISyntaxException ex) {
+            return null;
+        }
     }
 
     /**
@@ -108,6 +146,7 @@ public class AuthService {
                 .telegramId(data.telegramId())
                 .name(data.displayName())
                 .firstName(telegramFirstName(data))
+                .photoUrl(safePhotoUrl(data.photoUrl()))
                 .language(DEFAULT_LANGUAGE)
                 .build();
         User saved = userRepository.save(user);

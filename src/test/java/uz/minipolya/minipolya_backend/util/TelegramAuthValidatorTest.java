@@ -22,7 +22,7 @@ class TelegramAuthValidatorTest {
 
     private static final String BOT_TOKEN = "123456:TEST-BOT-TOKEN";
     private static final String USER_JSON =
-            "{\"id\":777,\"first_name\":\"Ali\",\"last_name\":\"Valiyev\",\"username\":\"ali\",\"language_code\":\"ru\"}";
+            "{\"id\":777,\"first_name\":\"Ali\",\"last_name\":\"Valiyev\",\"username\":\"ali\",\"language_code\":\"ru\",\"photo_url\":\"https:\\/\\/t.me\\/i\\/userpic\\/320\\/abc.svg\"}";
 
     /** auth_date of the fixture: 2023-11-14T22:13:20Z. */
     private static final long SIGNED_AT = 1_700_000_000L;
@@ -48,6 +48,7 @@ class TelegramAuthValidatorTest {
         assertThat(data.displayName()).isEqualTo("Ali Valiyev");
         assertThat(data.username()).isEqualTo("ali");
         assertThat(data.languageCode()).isEqualTo("ru");
+        assertThat(data.photoUrl()).isEqualTo("https://t.me/i/userpic/320/abc.svg");
     }
 
     @Test

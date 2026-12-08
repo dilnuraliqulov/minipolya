@@ -93,6 +93,13 @@ public class User {
     @Column(length = 64)
     private String username;
 
+    /**
+     * The Telegram profile photo's link (https://t.me/... only), from the signed initData of the
+     * Mini App sign-in. Never typed by the user; null until Telegram sends one.
+     */
+    @Column(name = "photo_url", length = 512)
+    private String photoUrl;
+
     /** BCrypt hash, never the password itself. Admin password sign-in only. */
     @Column(name = "password_hash", length = 100)
     private String passwordHash;

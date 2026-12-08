@@ -39,6 +39,8 @@ public class UserResponse {
     /** Admins who sign in with a password only; absent for everyone else. */
     private String username;
     private String language;
+    /** The Telegram profile photo (an https://t.me/ link); absent until Telegram sends one. */
+    private String photoUrl;
 
     @JsonProperty("isOwner")
     private boolean isOwner;
