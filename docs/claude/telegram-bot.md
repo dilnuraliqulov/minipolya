@@ -19,7 +19,9 @@ connection is taken while row locks are held.
 - **webhook** (production, `TELEGRAM_BOT_MODE=webhook`, the default): Telegram calls
   `POST /webhooks/telegram` (public, no JWT). `X-Telegram-Bot-Api-Secret-Token` must equal
   `TELEGRAM_WEBHOOK_SECRET` (constant-time); otherwise **403**, and with no secret set every
-  call is 403. Register it with `setWebhook … secret_token=` (see "After the first deploy").
+  call is 403. Register it with `setWebhook … secret_token=` — on the prod server
+  `deploy/set-telegram-webhook.sh` does it once (see [environments.md](environments.md)); the
+  backend itself only reads `getWebhookInfo`, it never sets the webhook.
 - **polling** (`TELEGRAM_BOT_MODE=polling`, **`dev` or `staging` only**): `TelegramPolling`
   (`@Profile("dev | staging")`) calls `deleteWebhook`, then loops on `getUpdates`.
   `TelegramBotModeGuard` refuses to start with polling under any other profile — so never in

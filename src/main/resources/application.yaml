@@ -61,6 +61,13 @@ management:
       show-components: never
 
 app:
+  # Which build this is: GET /api/version and one startup log line (config/BuildInfo).
+  # GIT_SHA and BUILD_TIME are baked into the image by the Dockerfile's build arguments;
+  # APP_ENV (staging | prod) comes from the server's compose file. Public values, no secrets.
+  build:
+    commit: ${GIT_SHA:}
+    time: ${BUILD_TIME:}
+    env: ${APP_ENV:}
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: 86400000

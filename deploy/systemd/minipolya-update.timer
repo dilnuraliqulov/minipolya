@@ -1,0 +1,15 @@
+# Runs minipolya-update.service every 2 minutes — counted from the END of the previous run,
+# so a long deploy is never started over itself (the script's lock is the second guard).
+
+[Unit]
+Description=MiniPolya auto-update every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnActiveSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+Unit=minipolya-update.service
+
+[Install]
+WantedBy=timers.target

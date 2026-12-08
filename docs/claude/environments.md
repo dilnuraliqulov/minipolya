@@ -1,0 +1,459 @@
+# Environments, images, CI/CD and releases
+
+> Part of the MiniPolya CLAUDE.md doc set. **Read this before changing the Dockerfile, the
+> compose files, the workflows in `.github/workflows/`, the auto-update script, or before
+> setting up a server or cutting a release.** The hard rules stay in `CLAUDE.md`; the map is
+> [README.md](README.md). Settings and profiles: [environment.md](environment.md). Proxy,
+> HTTPS and secrets checklist: [deployment.md](deployment.md). The AWS console, SSH from
+> Windows, the first admin, @BotFather, Yandex, backups and troubleshooting:
+> `deploy/DEPLOYMENT-AWS.md` (its build-on-the-server steps are replaced by this file).
+
+## The flow
+
+```
+ pull request ──► CI (build + tests + docker build)      required check: "CI result"
+      │
+   merge to main ──► CI ──► Publish: build the image ONCE
+                                ghcr.io/dilnuraliqulov/minipolya-backend:sha-<7>
+                                                                     :staging
+                                      │
+                      staging server: auto-update (every 2 min) pulls :staging,
+                      backs up, deploys, checks /api/version, rolls back on failure
+                                      │
+   GitHub release vX.Y.Z ──► Release (waits for YOUR approval, environment "production")
+                              retags the SAME sha-<7> image as :vX.Y.Z and :prod — no rebuild
+                                      │
+                      prod server: auto-update pulls :prod, same steps
+```
+
+| | Staging | Production |
+|---|---|---|
+| Server | AWS EC2 t3.small, x86, 2 GB | OVH VPS, x86, 4–8 GB |
+| Host | `52-63-72-179.sslip.io` | its own domain (later) |
+| Profiles | `staging,atmos` (ATMOS **sandbox**) | `prod,atmos` (ATMOS **production**) |
+| Bot | a **test** bot, polling | the real bot, **webhook** + `TELEGRAM_WEBHOOK_SECRET` |
+| Image tag | `staging` (every main build) | `prod` (every approved release) |
+| Compose | `docker-compose.yml` + `docker-compose.staging.yml` | `docker-compose.yml` + `docker-compose.prod.yml` |
+| `.env` from | `deploy/.env.staging.example` | `deploy/.env.prod.example` |
+
+Nothing is built on a server any more. `deploy/docker-compose.build.yml` (build both images
+from source, the old way) is a manual fallback for when GitHub is unavailable — see its header.
+
+## Images and tags
+
+Both linux/amd64 only.
+
+| Image | Built by | Contains |
+|---|---|---|
+| `ghcr.io/dilnuraliqulov/minipolya-backend` | this repo (`publish.yml`) | the Spring Boot app on a JRE 21, non-root |
+| `ghcr.io/dilnuraliqulov/minipolya-web` | `minipolyaFrontend` | the built Mini App + admin panel + Caddy |
+
+| Tag | Set by | Moves? |
+|---|---|---|
+| `sha-<7-char sha>` | every main build that passed CI | never |
+| `staging` | the newest main build (only ever forward) | every merge |
+| `vX.Y.Z` | an approved release: a retag of that commit's `sha-` image | never |
+| `prod` | an approved release, or a hand-run rollback (`release.yml`) | every release |
+
+### The backend image (`Dockerfile`)
+
+- **Build stage**: dependencies in their own layer (`dependency:go-offline`, with a BuildKit
+  cache mount for `~/.m2` plus a copy in the layer, because GitHub's layer cache cannot keep
+  cache mounts); `src/main` only; tests are **not** compiled (CI ran them already); the jar is
+  extracted with `-Djarmode=tools extract --layers --launcher`.
+- **Run stage**: `eclipse-temurin:21-jre-noble`, user 10001, four layers — `dependencies`,
+  `spring-boot-loader`, `snapshot-dependencies`, `application` — so a code-only release is a
+  layer of a few hundred KB. Started as `JarLauncher`.
+- **Memory**: `MaxRAMPercentage=70`, `InitialRAMPercentage=30` of the **container limit**
+  (staging 900 MB, prod `BACKEND_MEM_LIMIT`, default 2 GB). No GC flag: the JVM picks Serial
+  under ~1.8 GB (staging) and G1 above it with 2+ CPUs (prod). `JAVA_OPTS_EXTRA` appends flags.
+- **Identity**: build args `GIT_SHA` (full sha) and `BUILD_TIME` (ISO-8601 UTC) become env vars
+  (→ `GET /api/version`) and OCI labels (`org.opencontainers.image.revision` is what
+  auto-update compares and what it checks the deploy files out at).
+- **`.dockerignore` is an allow-list**: only `pom.xml` and `src/main/` enter the context, and
+  the build fails if a `.env*` file is in it anyway.
+
+### `GET /api/version`
+
+Public, no secrets, in the usual envelope:
+
+```json
+{ "success": true, "data": { "commit": "4d55e25e…(40 chars)", "built": "2026-12-08T10:15:30Z", "env": "staging" }, "message": null }
+```
+
+`commit`/`built` are `unknown` in a local run. `env` is `APP_ENV` (set by the override file),
+else derived from the profiles (`prod`, `staging`, `dev`, `local`). Logged once at startup:
+`[version] commit=… built=… env=…`. Code: `config/BuildInfo`, `controller/VersionController`.
+
+## GitHub Actions
+
+All actions pinned to a major version; `permissions` are explicit and minimal per job.
+
+- **`ci.yml`** — on every pull request and on pushes to `main` (pushes touching only
+  `docs/**` / `*.md` are ignored). Jobs: `changes` (PRs only: did anything but docs change?),
+  `test` (`./mvnw -B -ntp verify` on Temurin 21 with the Maven cache, against a `postgres:17`
+  service, `REQUIRE_TEST_DB=true` so the `@DatabaseTest` tests fail rather than skip),
+  `image` (the Dockerfile builds; not pushed; runs beside `test`), and **`CI result`** — the
+  one check to require: green when the others passed or were skipped on purpose. A new push
+  to a PR cancels its older run. Target: under ~8 minutes with warm caches.
+- **`publish.yml`** — `workflow_run` after CI **succeeded** on a **push** to `main` in this
+  repository (never PRs, never forks). Builds once with the GitHub Actions layer cache
+  (`scope=backend`), pushes `sha-<7>`, then moves `staging` to it — unless `staging` already
+  holds a newer commit (CI runs can finish out of order). The only job with
+  `packages: write` besides the release. Environment: `staging`.
+- **`release.yml`** — on a **published** (not pre-) release `vX.Y.Z`: waits for approval on
+  the `production` environment, finds `sha-<7 of the tag's commit>`, checks its revision
+  label is that commit, and retags it `vX.Y.Z` + `prod` with `docker buildx imagetools
+  create` (no rebuild). It fails with a clear message when the commit was never published
+  from main. **Run by hand** (Actions → Release → Run workflow, `version: vX.Y.Z`) it moves
+  `prod` back to an existing release — the rollback.
+
+## The servers
+
+Same layout on both, under the `ubuntu` user:
+
+```
+~/minipolya/
+├── minipolyaBackend/            a git checkout of this repo (read-only deploy key)
+│   └── deploy/
+│       ├── .env                 THE configuration: secrets, COMPOSE_FILE, IMAGE_TAG (chmod 600)
+│       ├── docker-compose*.yml  Caddyfile  backup.sh  auto-update.sh  set-telegram-webhook.sh
+│       └── systemd/             minipolya-update.service + .timer
+├── backups/                     backup.sh's dumps, 14 days
+├── state/                       auto-update: lock, current/previous image ids, bad images
+└── logs/auto-update.log         every change: old sha → new sha, timings (rotated at 5 MB × 5)
+```
+
+`COMPOSE_FILE` in `.env` names the compose files, so a plain `docker compose ps`,
+`docker compose logs -f backend` or `docker compose up -d` in `deploy/` uses the right set.
+(The separator is `:` on Linux; on Windows it would be `;`.)
+
+### Auto-update (`deploy/auto-update.sh`, every 2 minutes)
+
+1. `docker compose pull` backend + web (never postgres — upgrade the database by hand).
+   Nothing new → exit quietly.
+2. **Backend changed** → the deploy files are checked out at the commit the new image was
+   built from (`git checkout --detach <revision label>`), then `backup.sh` must succeed.
+   If either fails, nothing is deployed, the files go back, and that image is retried after
+   15 minutes (not every run — each try would take another backup).
+3. `docker compose up -d` — only the changed services move; the others are pinned to the
+   image they run.
+4. Checks (3 minutes for the backend, 1 for the web): `/actuator/health` is `UP` and
+   `/api/version` reports the new commit (asked inside the container); the site answers 200
+   on `https://$SITE_HOST/` through Caddy.
+5. Failed → `ERROR` in the log with the last 80 backend log lines, the previous images (local
+   image ids from `state/previous.env`) and deploy files are put back and started, and the
+   failed image id goes into `state/bad.env` so it is not retried. The next **new** image
+   deploys as usual. To retry the same one: `rm ~/minipolya/state/bad.env`.
+
+**Why deploy files follow the image's commit.** Compose files, the Caddyfile and the scripts
+must match the image they run. Staging's image is the newest main build, so staging's files
+are main's at that commit; prod's image is the release's, so prod's files are exactly the
+release tag's — with no bundle to download and the same script on both servers. A rollback
+(prod → `v1.4.1`) puts back v1.4.1's files as well. Needs: a read-only git checkout (deploy
+key), and no local edits to tracked files (git refuses to switch, and the update stops with
+an ERROR — local configuration belongs in `.env`, which is untracked).
+
+## First-time setup: staging (moving the AWS server from building to pulling)
+
+The server already runs from `~/minipolya/minipolyaBackend/deploy` with project name
+`minipolya`; the volumes (`minipolya_postgres_data`, `…_uploads_data`, `…_caddy_data`) carry
+over untouched because the project name does not change.
+
+Before you start: this branch is merged, CI + Publish have pushed
+`minipolya-backend:staging`, and the frontend repo has pushed `minipolya-web:staging`
+(check both under github.com/dilnuraliqulov → Packages).
+
+```bash
+ssh minipolya                                     # DEPLOYMENT-AWS.md §3.3
+cd ~/minipolya/minipolyaBackend/deploy
+
+# 1. A backup of what runs now.
+./backup.sh
+
+# 2. The new deploy files (main). The frontend checkout is no longer needed afterwards.
+git -C .. fetch origin && git -C .. checkout --detach origin/main
+
+# 3. .env: keep every secret; add the new lines, rename the old VITE_* ones.
+cp .env .env.before-images && chmod 600 .env.before-images
+nano .env
+#   add      COMPOSE_FILE=docker-compose.yml:docker-compose.staging.yml
+#   add      IMAGE_TAG=staging
+#   rename   VITE_YANDEX_MAPS_API_KEY  → YANDEX_MAPS_API_KEY
+#            VITE_TELEGRAM_APP_NAME    → MINIAPP_SHORT_NAME
+#   delete   VITE_TELEGRAM_BOT_USERNAME (BOT_USERNAME serves both)
+#            VITE_TELEGRAM_SUPPORT_USERNAME (SUPPORT_USERNAME serves both)
+#   SPRING_PROFILES_ACTIVE: empty now means staging,atmos (the default of this file).
+#   Compare with .env.staging.example for anything missing:
+diff <(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.staging.example | sort) \
+     <(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env | sort)
+
+# 4. If the packages are private: log in to ghcr.io once (a classic PAT with only
+#    read:packages; Docker keeps it in ~/.docker/config.json).
+docker login ghcr.io -u dilnuraliqulov
+
+# 5. Pull and switch. The containers are recreated from the pulled images; the data stays.
+docker compose config -q && docker compose pull && docker compose up -d
+docker compose ps
+docker compose exec backend curl -s localhost:8080/api/version; echo
+curl -s https://52-63-72-179.sslip.io/api/version; echo
+
+# 6. The timer.
+sudo cp systemd/minipolya-update.service systemd/minipolya-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now minipolya-update.timer
+systemctl list-timers minipolya-update.timer
+
+# 7. Clean up the old local builds and build cache (a few GB on a 20 GB disk).
+docker image rm minipolya-backend minipolya-caddy 2>/dev/null; docker builder prune -af
+```
+
+The nightly backup cron entry (DEPLOYMENT-AWS.md §12) stays as it is. Once this works, the
+`~/minipolya/minipolyaFrontend` checkout is only needed for the build fallback.
+
+## First-time setup: production (a fresh OVH Ubuntu 24.04 VPS)
+
+Order matters: the domain must point at the server before Caddy asks for a certificate, and
+ATMOS must have allowed the server's IP before the backend can start under `prod,atmos`.
+
+**0. Before touching the server**: buy/point the domain (an A record → the VPS IPv4);
+create the production bot in @BotFather and its Mini App (`/newapp`, URL
+`https://<domain>`); ask ATMOS to allow the VPS IP and get the production credentials;
+a Yandex Maps key restricted to `https://<domain>`.
+
+**1. SSH key only.** In the OVH panel install your public key; then:
+
+```bash
+ssh ubuntu@<ip>
+sudo tee /etc/ssh/sshd_config.d/99-minipolya.conf >/dev/null <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+# In a SECOND terminal, check you can still log in before closing the first.
+```
+
+**2. Updates, firewall, fail2ban.**
+
+```bash
+sudo apt-get update && sudo apt-get -y full-upgrade
+sudo apt-get install -y ufw fail2ban unattended-upgrades git curl
+sudo ufw default deny incoming && sudo ufw default allow outgoing
+sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp
+sudo ufw --force enable && sudo ufw status verbose
+sudo systemctl enable --now fail2ban          # the sshd jail is on by default on Ubuntu
+sudo dpkg-reconfigure -plow unattended-upgrades   # answer Yes
+```
+
+ufw does **not** filter ports Docker publishes — which is why only Caddy publishes any (80,
+443) and postgres/backend never do.
+
+**3. Docker** — the official repository, as in DEPLOYMENT-AWS.md §4.3, then
+`sudo usermod -aG docker ubuntu` and log in again. If the packages are private:
+`docker login ghcr.io -u dilnuraliqulov` (classic PAT, `read:packages` only).
+
+**4. The deploy files** — a read-only deploy key and a sparse checkout (only `deploy/`):
+
+```bash
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/minipolya_deploy -C "minipolya-prod deploy key"
+cat ~/.ssh/minipolya_deploy.pub     # → GitHub repo → Settings → Deploy keys → Add (read-only)
+cat >> ~/.ssh/config <<'EOF'
+Host github.com
+  IdentityFile ~/.ssh/minipolya_deploy
+  IdentitiesOnly yes
+EOF
+ssh-keyscan github.com >> ~/.ssh/known_hosts
+mkdir -p ~/minipolya && cd ~/minipolya
+git clone --filter=blob:none --sparse git@github.com:dilnuraliqulov/minipolya.git minipolyaBackend
+cd minipolyaBackend && git sparse-checkout set deploy
+git checkout --detach v<first release>      # auto-update moves it from now on
+```
+
+**5. `.env`.**
+
+```bash
+cd ~/minipolya/minipolyaBackend/deploy
+cp .env.prod.example .env && chmod 600 .env
+openssl rand -base64 24   # POSTGRES_PASSWORD
+openssl rand -base64 48   # JWT_SECRET
+openssl rand -base64 32   # CARD_TOKEN_KEY  — keep an offline copy
+openssl rand -hex 32      # TELEGRAM_WEBHOOK_SECRET
+nano .env                 # COMPOSE_FILE and IMAGE_TAG=prod are already right
+docker compose config -q && echo OK
+```
+
+**6. First start**, by hand (auto-update needs a running database to back up):
+
+```bash
+docker compose pull && docker compose up -d
+docker compose logs -f backend        # wait for "Started MinipolyaBackendApplication"
+curl -s https://<domain>/api/version; echo
+```
+
+If the backend refuses to start it says which setting is missing or wrong
+([environment.md](environment.md), "Required settings").
+
+**7. The Telegram webhook** — once (the backend only reads `getWebhookInfo`, it never sets it):
+
+```bash
+./set-telegram-webhook.sh       # setWebhook with secret_token, then getWebhookInfo
+```
+
+`getWebhookInfo` should show `"url":"https://<domain>/webhooks/telegram"` and no
+`last_error_message`. Send `/start` to the bot.
+
+**8. The first admin** (DEPLOYMENT-AWS.md §8), **backups** (the cron line of §12, and copy
+`~/minipolya/backups` off the server regularly), **the timer**:
+
+```bash
+sudo cp systemd/minipolya-update.service systemd/minipolya-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now minipolya-update.timer
+```
+
+## How to release
+
+Both repositories get the **same version**, **backend first** (a new frontend may need the
+new API; the new backend still serves the old frontend).
+
+1. Go through the checklist below on staging.
+2. Note the commit staging runs: `curl -s https://52-63-72-179.sslip.io/api/version`.
+3. Backend: GitHub → Releases → *Draft a new release* → tag `vX.Y.Z` **on that commit**
+   (`gh release create vX.Y.Z --target <sha> --generate-notes`) → *Publish*.
+4. Actions → Release → *Review deployments* → approve `production`. `vX.Y.Z` and `prod` now
+   point at the staging-tested image; the prod server deploys it within ~2 minutes.
+5. Watch it: `ssh prod 'tail -f ~/minipolya/logs/auto-update.log'` until `deployed backend`,
+   then `curl -s https://<domain>/api/version`.
+6. Frontend: the same version, the same way, in `minipolyaFrontend`.
+
+Semantic versions: a new changeset or an API change a client must follow → minor; fixes →
+patch.
+
+## How to roll back
+
+- **Prod to an earlier release**: Actions → Release → *Run workflow* → `version: vX.Y.Z` →
+  approve. `prod` moves back; auto-update deploys it (and its deploy files) in ~2 minutes,
+  taking a backup first. Release the fix as a new version later; that moves `prod` forward.
+- **On the server, without GitHub**: `IMAGE_TAG=vX.Y.Z` in `.env` (or `WEB_IMAGE_TAG=vX.Y.Z`
+  for the frontend alone). Auto-update pulls and deploys the pinned tag and stays on it; set
+  `prod` again afterwards. A tag that failed its checks on this server before is listed in
+  `~/minipolya/state/bad.env` — delete that file to let it deploy.
+- **Staging**: merge a revert to main, or pin `IMAGE_TAG=sha-<7>` for a while.
+- **The database does not roll back.** Changesets are additive in practice, so the older
+  version usually starts on the newer schema. If it does not (Hibernate `validate` fails on a
+  dropped/renamed column), restore the backup auto-update took just before the update
+  (`~/minipolya/backups/minipolya-<time>.sql.gz`, DEPLOYMENT-AWS.md §12 "Restore").
+
+## What is running?
+
+```bash
+curl -s https://<host>/api/version                     # commit, build time, env
+cd ~/minipolya/minipolyaBackend/deploy
+docker compose images                                  # tag and image id per container
+docker compose ps                                      # state and health
+cat ~/minipolya/state/current.env                      # what auto-update deployed last
+tail -n 50 ~/minipolya/logs/auto-update.log            # every change and every ERROR
+journalctl -u minipolya-update.service -n 50           # the timer's runs
+systemctl list-timers minipolya-update.timer
+git -C ~/minipolya/minipolyaBackend log -1 --oneline   # the deploy files' commit
+```
+
+## Release checklist
+
+On **staging**, with the commit you are about to tag:
+
+- [ ] `/api/version` shows that commit, `env: staging`.
+- [ ] Sign in through the bot (`/start`, open the Mini App) — the bot answers.
+- [ ] Book a slot and **pay with an ATMOS sandbox card** (OTP flow); the booking is confirmed.
+- [ ] Cancel it inside the free window: the **refund** arrives (`refunded`), and the admin
+      panel shows the payment and the refund row.
+- [ ] A **team game**: create (hold), join with a second account, confirm or cancel it.
+- [ ] The admin panel: sign in, Sozlamalar shows `ATMOS (sandbox)`.
+- [ ] **New changesets** in this release? Run their check queries on staging
+      (e.g. `deploy/check-*.sql`) and read the startup log for Liquibase errors; think through
+      what the previous version does on the new schema (the rollback).
+- [ ] ATMOS keys are right for the environment: prod's `.env` has the **production** keys
+      (the prod profile refuses `ATMOS_ENVIRONMENT` other than `production` — but not
+      sandbox *keys* under that label).
+- [ ] New settings in `.env.prod.example`? Add them to prod's `.env` **before** approving.
+- [ ] A **backup** of prod is recent (`ls -lt ~/minipolya/backups | head`; auto-update takes
+      one anyway, and refuses to deploy if it fails).
+- [ ] The frontend release with the same version is ready to follow.
+
+## What has to be set up by hand on GitHub
+
+In order; once per repository unless noted.
+
+1. **Actions permissions** (Settings → Actions → General): *Workflow permissions* = **Read
+   repository contents** (the workflows ask for more per job where needed).
+2. **Environments** (Settings → Environments):
+   - `staging` — no reviewers. *Deployment branches*: `main` only.
+   - `production` — **Required reviewers: you** (leave *Prevent self-review* off: you are the
+     only reviewer). *Deployment branches and tags*: selected — tags `v*` (releases) and
+     branch `main` (the hand-run rollback).
+3. **Variables / secrets**: none required. The image names are in the workflows, and
+   `GITHUB_TOKEN` pushes to ghcr.io. (The servers' secrets live only in their `.env`.)
+4. **Branch protection** for `main` (Settings → Branches → Add rule, or a ruleset): require a
+   pull request; require status check **`CI result`** (it appears in the list after CI has
+   run once); block force pushes and deletion.
+5. **Packages** (after the first Publish run, github.com/dilnuraliqulov?tab=packages →
+   `minipolya-backend` → Package settings):
+   - It is linked to this repo through the image's `org.opencontainers.image.source` label;
+     check *Manage Actions access* lists this repo with **Write** (Release retags it).
+   - **Visibility**: private (recommended while the repository is private). The servers then
+     need `docker login ghcr.io` with a classic PAT that has only `read:packages` (fine-grained
+     tokens do not cover ghcr.io). Public works too — the image holds no secrets — and then
+     no login is needed.
+   - The same for `minipolya-web` in the frontend repo.
+6. **Deploy keys** (Settings → Deploy keys): one read-only key per server (staging, prod).
+7. The frontend repository: the same environments, protection and package steps.
+
+## What this repo expects from the web image (`minipolyaFrontend`)
+
+The contract between the two repositories. This repo owns the compose files and the
+Caddyfile; the frontend repo owns the image.
+
+**Name and tags**: `ghcr.io/dilnuraliqulov/minipolya-web`, linux/amd64, with exactly the tags
+above — `sha-<7>` on every main build after its CI, `staging` = newest main build (forward
+only), and on an approved GitHub release `vX.Y.Z` (the **same** version as the backend's)
++ `prod`, retagged from the `sha-` image without a rebuild, gated by a `production`
+environment. Label `org.opencontainers.image.revision` = the full commit sha.
+
+**What it is**: the official Caddy 2 image with the production build of both apps in
+`/srv` — `index.html` (Mini App), `admin.html` (admin panel), `/assets/*` (content-hashed),
+`favicon.svg`. Caddy's state stays in `/data` and `/config` (volumes). Listens on 80 and 443.
+
+**The Caddyfile is this repo's**: compose mounts `deploy/Caddyfile` at
+`/etc/caddy/Caddyfile`, over whatever the image has. The image must start Caddy with that
+path (`caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`) and must not depend on
+its own Caddyfile's routes. The routes it gets: `/api/*` and `/webhooks/telegram` → backend;
+`/assets/*` cached a year, 404 when missing; `/admin`, `/admin/*` (not files) → `admin.html`;
+everything else → the file if it exists, else `index.html`, with `no-cache`. The CSP is in
+the Caddyfile: scripts only from `'self'`, telegram.org and the Yandex hosts.
+
+**Runtime settings, from the environment — no build-time values**. One image serves staging
+and prod, so nothing environment-specific may be compiled in (no `VITE_*` for these; the API
+is always the same origin, `/api`). Compose sets these on the container; all are **public**:
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `SITE_HOST` | `52-63-72-179.sslip.io` | the public hostname (also read by the Caddyfile) |
+| `APP_ENV` | `staging` / `prod` | which environment, e.g. for a "staging" badge |
+| `BOT_USERNAME` | `minipolya_test_bot` | without `@`; `https://t.me/<bot>/<app>` links |
+| `MINIAPP_SHORT_NAME` | `app` | the Mini App's short name from @BotFather |
+| `SUPPORT_USERNAME` | `minipolya_support` | without `@`; may be empty |
+| `YANDEX_MAPS_API_KEY` | | may be empty → OpenStreetMap fallback |
+| `ACME_EMAIL` | | read by the Caddyfile only; the apps ignore it |
+
+At container start, before `caddy run`, the image writes them (JSON-escaped, nothing else)
+into a same-origin script the apps load before their bundle — e.g. `/srv/runtime-config.js`
+setting `window.__MINIPOLYA_CONFIG__`, included by both HTML files with
+`<script src="/runtime-config.js"></script>`. It must **not** live under `/assets/` (cached
+for a year); at the root it is served by the catch-all route with `no-cache`, and `'self'`
+in the CSP already allows it. Empty values mean "feature off", never a crash. Nothing secret
+may ever be added to this list, and `VITE_DEV_LOGIN_KEY` never reaches a production build.
+
+**Health**: `GET https://$SITE_HOST/` answers 200 (auto-update's check after a web update).
+**Version**: the apps may show `GET /api/version` (`commit`, `built`, `env`) next to their own
+build's commit.
+
+**Order on release**: the backend's `vX.Y.Z` first, then the frontend's.

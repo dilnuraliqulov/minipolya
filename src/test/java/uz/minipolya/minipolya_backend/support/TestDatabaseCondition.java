@@ -21,6 +21,9 @@ import java.util.Properties;
  * {@code DB_USERNAME} / {@code DB_PASSWORD}, from the environment or {@code .env}.
  * Liquibase builds the schema when the Spring context starts. It is never the dev
  * database: the url is separate on purpose.
+ *
+ * <p>Unreachable, the tests are skipped — unless {@code REQUIRE_TEST_DB=true} (CI), which
+ * fails them instead.
  */
 public class TestDatabaseCondition implements ExecutionCondition {
 
@@ -35,6 +38,11 @@ public class TestDatabaseCondition implements ExecutionCondition {
             if (available == null) {
                 probe();
             }
+        }
+        if (!available && "true".equalsIgnoreCase(System.getenv("REQUIRE_TEST_DB"))) {
+            // CI sets REQUIRE_TEST_DB=true: a broken database service must fail the build,
+            // not quietly skip every database test and report green.
+            throw new IllegalStateException("REQUIRE_TEST_DB=true but the test database is unavailable: " + reason);
         }
         return available
                 ? ConditionEvaluationResult.enabled("test database reachable")

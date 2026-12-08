@@ -72,7 +72,8 @@ Quoted cross-references inside these files (`see "Cancellation Policy"`) still n
 | `phone-flow-test.md` | the phone flow by hand: real phone, Desktop, Web, a user who never pressed /start, forwarded contact, the server bot |
 | `team-invite-test.md` | team invite links by hand: two accounts, share, join, QR, revoke, the bot fallback |
 | `environment.md` | `.env`, every variable, the profiles |
-| `deployment.md` | the Compose test server and the production checklist |
+| `environments.md` | staging and prod: images, tags, CI/CD, auto-update, server setup, releases, rollbacks, the web image contract |
+| `deployment.md` | the deploy files, and the production checklist (proxy, HTTPS, secrets) |
 | `testing.md` | how to run tests and the separate test database |
 | `dependencies.md` | dependencies and the MapStruct / Lombok processor order |
 | `deferred.md` | known-unfinished money questions |

@@ -4,30 +4,35 @@
 > The hard rules stay in `CLAUDE.md`. A quoted cross-reference (`see "X"`) may point at a
 > section in another file in this folder — the map is [README.md](README.md).
 
-## The test deployment (`deploy/`)
+## The deployments (`deploy/`)
 
-One Ubuntu server on AWS EC2, Docker Compose, three containers. `deploy/` holds all
-of it, and `deploy/DEPLOYMENT-AWS.md` is the step-by-step guide — the AWS console,
-the server, the secrets, the first admin, @BotFather, Yandex, backups, costs. It is
-the **only** copy; the frontend repository points at it rather than duplicating it.
+Two servers — **staging** (AWS EC2) and **production** (OVH) — each Docker Compose with three
+containers, running images CI built (`ghcr.io/dilnuraliqulov/minipolya-backend` and
+`…/minipolya-web`). **[environments.md](environments.md) is the walkthrough**: the flow from
+PR to prod, both servers' setup, releases, rollbacks, the GitHub setup and the frontend
+contract. `deploy/DEPLOYMENT-AWS.md` keeps the AWS-, SSH-, admin-, bot-, Yandex-, backup- and
+troubleshooting detail. Both are the **only** copies; the frontend repository points here.
 
 | File | What it is |
 |---|---|
-| `deploy/docker-compose.yml` | the three services, the volumes, the memory limits |
-| `deploy/Caddyfile` | routing, automatic HTTPS, caching, the security headers and CSP |
-| `deploy/.env.example` | every variable, with the `openssl` command for each secret |
-| `deploy/backup.sh` | the nightly `pg_dump`, 14 days, run from cron |
+| `deploy/docker-compose.yml` | the shared base: three services from prebuilt images, volumes, health checks, log limits |
+| `deploy/docker-compose.staging.yml` / `.prod.yml` | per-server profiles, bot mode, ATMOS environment, memory limits |
+| `deploy/docker-compose.build.yml` | fallback only: build both images on the server from source |
+| `deploy/Caddyfile` | routing (incl. `/webhooks/telegram`), automatic HTTPS, caching, headers, CSP |
+| `deploy/.env.staging.example` / `.env.prod.example` | every variable, secrets marked, the `openssl` command for each |
+| `deploy/auto-update.sh` + `deploy/systemd/` | every 2 minutes: pull, back up, deploy, check, roll back |
+| `deploy/backup.sh` | the `pg_dump`, 14 days, nightly from cron and before every backend update |
+| `deploy/set-telegram-webhook.sh` | prod, once: `setWebhook` with the secret |
 | `deploy/atmos-smoke.sh` | one real ATMOS transaction end to end, run by hand on the server |
-| `deploy/DEPLOYMENT-AWS.md` | the walkthrough |
-| `Dockerfile` (repo root) | Maven on JDK 21 → JRE 21, non-root, container memory flags |
+| `Dockerfile` (repo root) | Maven on JDK 21 → layered JRE 21 image, non-root, container memory flags |
+| `.github/workflows/` | `ci.yml`, `publish.yml`, `release.yml` |
 
 What is worth knowing without reading all of it:
 
-- **`SPRING_PROFILES_ACTIVE`**, from the server's `.env`, `staging` when it is not set —
-  see "Profiles". Fake payments, bot polling, no dev sign-in, real secrets required.
-  `staging,atmos` points the same server at the real ATMOS sandbox instead: fill in the
-  `ATMOS_*` values (the first four are required to start; `ATMOS_ENVIRONMENT` stays empty,
-  which means the sandbox) and the fake provider is not created. ATMOS only answers calls from an IP it has allowed, which is this server's —
+- **`SPRING_PROFILES_ACTIVE`** comes from the override file: staging `staging,atmos` (the
+  real ATMOS sandbox; plain `staging` — the fake provider — only if `.env` says so), prod
+  `prod,atmos`, fixed. See "Profiles". Fill in the `ATMOS_*` values (the first four are
+  required to start; the override sets `ATMOS_ENVIRONMENT`). ATMOS only answers calls from an IP it has allowed, which is this server's —
   never a laptop. Never add `dev`.
 - **Only Caddy publishes ports**, 80 and 443. Neither the backend nor PostgreSQL has a
   `ports:` entry, so from outside the server they do not exist. Do not add one: Docker
@@ -35,8 +40,9 @@ What is worth knowing without reading all of it:
   what makes `X-Forwarded-For` trustworthy — nothing else can set it.
 - **One origin** for the Mini App, the admin panel and the API, so `CORS_ALLOWED_ORIGINS`
   stays empty and the frontend is built with `VITE_API_URL` empty.
-- **The frontend image is built from the other repository**, as
-  `../../minipolyaFrontend` — the two checkouts sit side by side in `~/minipolya/`.
+- **The web image comes from the other repository**, prebuilt; its runtime settings
+  (`SITE_HOST`, `BOT_USERNAME`, `MINIAPP_SHORT_NAME`, …) are environment variables, not
+  build arguments — see the contract in [environments.md](environments.md).
 - **The Caddyfile is mounted, not baked in**, so a header or route change is
   `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`. Its CSP must
   stay on one line: an HTTP header cannot contain a newline, and Caddy silently drops a
@@ -59,8 +65,8 @@ What is worth knowing without reading all of it:
 
 Go through this before the first **production** deploy and again whenever the
 infrastructure changes. The app is built to run as **one instance behind a reverse
-proxy**. For the AWS EC2 **test** deployment follow `deploy/DEPLOYMENT-AWS.md`
-instead — it is a complete walkthrough and supersedes this checklist for that server.
+proxy**. For the two Compose servers follow [environments.md](environments.md), which
+covers most of this; the sections below explain the why.
 
 ## Reverse proxy and client IPs
 
@@ -188,8 +194,9 @@ forwarded headers — and then every admin shares one 20-attempt budget.
     -d 'allowed_updates=["message","callback_query"]'
   ```
 
-  Run it from the server's shell (not a script in Git) so the token stays out of
-  history; check with `getWebhookInfo`. The description, commands and menu button set
+  On the Compose prod server `deploy/set-telegram-webhook.sh` does exactly this, reading
+  the token and secret from `.env` without putting them on a command line; check with
+  `./set-telegram-webhook.sh info` (`getWebhookInfo`). The description, commands and menu button set
   themselves on startup.
 - Smoke-test: sign in via Telegram, list stadiums, admin sign-in, and check that
   the audit log shows the real client IP and not Nginx's.
