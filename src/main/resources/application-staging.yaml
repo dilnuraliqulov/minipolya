@@ -1,25 +1,52 @@
-# The "staging" profile: a deployed test server.
+# The "staging" profile: a deployed test server (SPRING_PROFILES_ACTIVE=staging,atmos on the
+# AWS server, against the ATMOS sandbox).
 #
-# It is as strict as prod everywhere that protects real people and real secrets —
-# no dev-only sign-in (DevProfileGuard refuses dev next to staging), no devtools
-# (the packaged jar leaves them out), real secrets required at startup rather than
-# guessed (CardTokenCipher wants a real CARD_TOKEN_KEY here, as under prod) — and
-# loosens exactly two things, so a test deployment needs neither a payment provider
-# contract nor a public webhook URL:
+# It behaves as production does: this file is application-prod.yaml with exactly ONE
+# difference, the bot mode below, and ProfileConfigTest fails if anything else drifts.
+# Staging is loose about exactly two things, and both are guards in code rather than
+# settings here, because each reads the active profile:
 #
-#   * app.payments.provider=fake is allowed (FakePaymentProvider refuses only prod
-#     and atmos), so no real money can move: there is no real provider wired in;
-#   * TELEGRAM_BOT_MODE=polling is allowed (TelegramBotModeGuard), so the bot works
-#     without a public webhook URL and without a webhook secret. Use a TEST bot:
-#     polling deletes that bot's webhook, and only one process may poll a bot.
+#   * the fake payment provider is allowed (FakePaymentProvider refuses only prod and
+#     atmos): plain `staging` without `atmos` walks a booking through payment with no
+#     provider contract and no real money;
+#   * TELEGRAM_BOT_MODE=polling is allowed (TelegramBotModeGuard): the bot works without a
+#     public webhook URL and without a webhook secret. Use a TEST bot: polling deletes that
+#     bot's webhook, and only one process may poll a bot.
 #
-# Anything prod refuses today, prod still refuses. See CLAUDE.md, "Profiles".
+# Everything else prod refuses, staging refuses too: no dev sign-in (DevProfileGuard), no
+# devtools (the packaged jar leaves them out), real secrets required at startup
+# (RequiredEnvironmentPostProcessor, CardTokenCipher), an https MINIAPP_URL. See CLAUDE.md,
+# "Profiles". Secrets and per-server values come from the environment, never from here.
+
 server:
-  # Behind the host's edge proxy, request.getRemoteAddr() is the proxy unless Tomcat
-  # is told to read the forwarded headers. The admin sign-in limits are per IP and the
-  # audit log records the IP, so without this every admin shares one 20-attempt budget
-  # and every audit entry names the proxy. Tomcat's RemoteIpValve trusts
-  # X-Forwarded-For / X-Forwarded-Proto only from its internal-proxies ranges
-  # (loopback, 10/8, 172.16/12, 192.168/16, ::1 …), which is where a platform proxy
-  # reaches the container from; nothing else can forge the header.
+  # Same as prod: real client IPs behind Caddy, for the per-IP admin sign-in limit and the
+  # audit log. See application-prod.yaml.
   forward-headers-strategy: native
+
+  # Same as prod: Spring's own error responses carry no detail.
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  datasource:
+    hikari:
+      # Same as prod, so staging finds a pool problem before production does. The numbers
+      # are explained in application-prod.yaml; staging's PostgreSQL also allows 100.
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 10000   # milliseconds (Hikari binds a number, not "10s")
+
+logging:
+  level:
+    root: INFO
+    uz.minipolya.minipolya_backend: INFO
+
+app:
+  bot:
+    # THE difference from prod. Staging polls by default (a test bot, no public webhook
+    # needed); TELEGRAM_BOT_MODE=webhook in the server's environment switches it to a
+    # webhook, which then needs TELEGRAM_WEBHOOK_SECRET as under prod.
+    mode: ${TELEGRAM_BOT_MODE:polling}

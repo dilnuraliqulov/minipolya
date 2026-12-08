@@ -1,0 +1,67 @@
+# The "prod" profile: production (SPRING_PROFILES_ACTIVE=prod,atmos on the OVH server).
+#
+# Behaviour only — never a secret and never a per-server value. Those come from the
+# environment (deploy/.env via docker-compose.prod.yml): the database, the tokens, the keys,
+# SITE_HOST, ATMOS_ENVIRONMENT.
+#
+# application-staging.yaml is this file with exactly one difference, the bot mode, and
+# ProfileConfigTest keeps it that way. The other things prod refuses and staging allows —
+# the fake payment provider, polling — are guards in code, not settings here (CLAUDE.md,
+# "Profiles"): FakePaymentProvider, TelegramBotModeGuard, AtmosEnvironmentGuard,
+# CardTokenCipher and RequiredEnvironmentPostProcessor all read the active profile.
+
+server:
+  # Caddy is the only way in (the backend publishes no port), so X-Forwarded-For is
+  # Caddy's, and Caddy writes the address it actually talks to. Tomcat's RemoteIpValve
+  # trusts the header only from its internal-proxy ranges (loopback, 10/8, 172.16/12,
+  # 192.168/16 …) — the compose network. Without it request.getRemoteAddr() is Caddy:
+  # every admin would share one per-IP sign-in budget (LoginRateLimiter) and every audit
+  # entry would name the proxy.
+  forward-headers-strategy: native
+
+  # Spring's own error responses (/error: what never reaches GlobalExceptionHandler, e.g. a
+  # request the security firewall rejects) say nothing about the inside: no exception
+  # message, no validation detail, no stack trace, no exception class. These are Spring
+  # Boot's defaults, stated so that no change of default or stray property can turn them on.
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  datasource:
+    hikari:
+      # PostgreSQL allows max_connections=100 (set explicitly in docker-compose.prod.yml),
+      # 3 of them reserved for superusers: 97 for everyone else. Exactly one backend runs
+      # (CLAUDE.md), and a deploy stops the old container before starting the new one, so
+      # its pools never overlap — and even if they did, 2 × 20 = 40 leaves more than half
+      # free for pg_dump (backup.sh, 1), an operator's psql, and pg_isready.
+      #
+      # 20 rather than Hikari's 10 because a payment holds its connection while it waits
+      # for ATMOS (the payment row is locked across the provider call — "Nothing is ever
+      # reversed twice"), for up to app.atmos.timeout-seconds (30 s). Ten slow ATMOS calls
+      # at once must not starve every other request of a connection.
+      maximum-pool-size: 20
+      # Hikari's default is a fixed pool (= maximum); five idle is plenty between peaks and
+      # keeps PostgreSQL's per-connection memory down on the smaller staging box.
+      minimum-idle: 5
+      # How long a request waits for a free connection before failing (Hikari's default is
+      # 30 s). 10 s: past that the client has given up anyway, and an error in the log says
+      # "pool exhausted" instead of a request that merely hung.
+      connection-timeout: 10000   # milliseconds (Hikari binds a number, not "10s")
+
+logging:
+  level:
+    # INFO: every action the conventions ask to log (booking created, payment received,
+    # game confirmed, errors) and nothing more. Before raising anything to DEBUG, check that
+    # no line it adds carries a token, a card number or a phone (CLAUDE.md, "Security").
+    root: INFO
+    uz.minipolya.minipolya_backend: INFO
+
+app:
+  bot:
+    # Telegram POSTs every update to /webhooks/telegram (Caddy routes it to the backend)
+    # with TELEGRAM_WEBHOOK_SECRET. Stated, not read from TELEGRAM_BOT_MODE: polling is
+    # refused under prod anyway (TelegramBotModeGuard), so there is nothing to choose.
+    mode: webhook

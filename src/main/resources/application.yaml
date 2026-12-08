@@ -12,8 +12,20 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     hikari:
+      # Local runs and the tests. Deployed servers (staging, prod) set their own pool in
+      # application-{profile}.yaml; the tests keep 10 because every cached test context holds
+      # a pool and they share one PostgreSQL's 100 connections.
       maximum-pool-size: 10
   jpa:
+    # Open Session in View stays ON, stated so Spring stops warning about the default.
+    # Something relies on it: GameService.joinGame is deliberately not @Transactional (a team
+    # game's join commits step by step), loads the Game, Team and User outside a transaction,
+    # hands the Game to the transactional TeamGameService.join (which reads game.getStadium()),
+    # and maps the participant's lazy user.name afterwards (GameParticipantMapper). Without a
+    # request-wide session each of those is a LazyInitializationException. The tests cannot
+    # show it: @DatabaseTest runs every request inside the test's own transaction. Turn it off
+    # only after such paths load what they need inside a transaction.
+    open-in-view: true
     hibernate:
       ddl-auto: validate
     show-sql: false

@@ -31,8 +31,10 @@ What is worth knowing without reading all of it:
 
 - **`SPRING_PROFILES_ACTIVE`** comes from the override file: staging `staging,atmos` (the
   real ATMOS sandbox; plain `staging` — the fake provider — only if `.env` says so), prod
-  `prod,atmos`, fixed. See "Profiles". Fill in the `ATMOS_*` values (the first four are
-  required to start; the override sets `ATMOS_ENVIRONMENT`). ATMOS only answers calls from an IP it has allowed, which is this server's —
+  `prod,atmos`, fixed. See "Profiles". Behaviour per environment is in
+  `application-{staging,prod}.yaml`, never in compose. Fill in the `ATMOS_*` values in `.env`
+  (the first four are required to start; `ATMOS_ENVIRONMENT` empty = sandbox on staging, and
+  exactly `production` on prod, which compose and the profile both insist on). ATMOS only answers calls from an IP it has allowed, which is this server's —
   never a laptop. Never add `dev`.
 - **Only Caddy publishes ports**, 80 and 443. Neither the backend nor PostgreSQL has a
   `ports:` entry, so from outside the server they do not exist. Do not add one: Docker

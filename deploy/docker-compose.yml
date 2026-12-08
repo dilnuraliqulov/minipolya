@@ -102,8 +102,10 @@ services:
     expose:
       - "8080"
 
-    # Settings every server shares. APP_ENV, the profiles, the bot mode, ATMOS_ENVIRONMENT
-    # and the memory limit come from the server's own override file.
+    # Only secrets and per-server values, from .env. How the app BEHAVES on a server (bot
+    # mode, forwarded headers, error detail, connection pool, logging) is in
+    # src/main/resources/application-{staging,prod}.yaml, chosen by the profile the override
+    # file sets — never repeated here (docs/claude/environments.md, "Where a setting lives").
     environment:
       # `postgres` is the service name above, resolved on the compose network.
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
@@ -127,11 +129,17 @@ services:
       # required to start, and the app names whichever is missing. ATMOS answers only calls
       # from an IP it has allowed — this server's.
       ATMOS_BASE_URL: ${ATMOS_BASE_URL:-}
+      # sandbox or production: which side of ATMOS THIS server's credentials belong to — a
+      # fact about the keys in .env, so it is declared beside them. Empty = sandbox; the
+      # prod override requires it, and the prod profile refuses anything but production.
+      ATMOS_ENVIRONMENT: ${ATMOS_ENVIRONMENT:-}
       ATMOS_CONSUMER_KEY: ${ATMOS_CONSUMER_KEY:-}
       ATMOS_CONSUMER_SECRET: ${ATMOS_CONSUMER_SECRET:-}
       ATMOS_STORE_ID: ${ATMOS_STORE_ID:-}
       ATMOS_PLATFORM_RECIPIENT_ID: ${ATMOS_PLATFORM_RECIPIENT_ID:-}
       ATMOS_RECIPIENT_FIELD: ${ATMOS_RECIPIENT_FIELD:-}
+      # The one default repeated from application.yaml: compose cannot leave a variable out,
+      # and an empty string does not bind to a number.
       ATMOS_HOLD_MAX_MINUTES: ${ATMOS_HOLD_MAX_MINUTES:-10080}
       ATMOS_OFD_CODE_RENTAL: ${ATMOS_OFD_CODE_RENTAL:-}
       ATMOS_OFD_CODE_SERVICE: ${ATMOS_OFD_CODE_SERVICE:-}

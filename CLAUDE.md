@@ -96,6 +96,21 @@ Break none of these. Each is explained in full in the doc named beside it.
 - **Exactly one instance** of the app runs: the scheduled jobs and `LoginRateLimiter` assume
   it. A second instance needs ShedLock and a shared rate limiter first.
 
+### Profiles — `docs/claude/environment.md`, "Profiles"; `docs/claude/environments.md`
+
+- **App behaviour per environment lives in `application-{profile}.yaml`**, never in a
+  `docker-compose.*.yml`. Compose only chooses the profile, the image, resources and volumes,
+  and passes secrets and per-server values from `.env`. No setting is defined in both.
+- **`application-staging.yaml` equals `application-prod.yaml` except `app.bot.mode`**
+  (staging polls by default, prod is webhook). Staging's other loosening — the fake provider
+  — is a guard in code. `ProfileConfigTest` fails on any other difference; a new one needs a
+  stated reason there and in the doc.
+- Both trust Caddy's `X-Forwarded-For` (`forward-headers-strategy: native`) and show no error
+  detail. Hikari's `connection-timeout` is a number of **milliseconds**, not `10s`.
+- **`spring.jpa.open-in-view` stays `true`**: `GameService.joinGame` (deliberately not
+  transactional) relies on it. Don't turn it off without moving such lazy access into a
+  transaction first — the `@DatabaseTest` tests cannot catch it.
+
 ### API shape — list conventions in `docs/claude/admin-api.md`
 
 - **NEVER expose entities in API responses** — always map to a DTO, with MapStruct.

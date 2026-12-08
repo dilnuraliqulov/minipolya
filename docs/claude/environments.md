@@ -81,9 +81,38 @@ Public, no secrets, in the usual envelope:
 { "success": true, "data": { "commit": "4d55e25e…(40 chars)", "built": "2026-12-08T10:15:30Z", "env": "staging" }, "message": null }
 ```
 
-`commit`/`built` are `unknown` in a local run. `env` is `APP_ENV` (set by the override file),
-else derived from the profiles (`prod`, `staging`, `dev`, `local`). Logged once at startup:
+`commit`/`built` are `unknown` in a local run. `env` is derived from the active profiles
+(`prod`, `staging`, `dev`, `local`); an `APP_ENV` variable would win, but the compose files no
+longer give the backend one (only the web container gets `APP_ENV`). Logged once at startup:
 `[version] commit=… built=… env=…`. Code: `config/BuildInfo`, `controller/VersionController`.
+
+## Where a setting lives
+
+| Kind | Where | Examples |
+|---|---|---|
+| How the app **behaves** in an environment | `src/main/resources/application-{staging,prod}.yaml` (in the image) | bot mode, forwarded headers, error detail, Hikari pool, log levels |
+| Which environment a container **is** | the compose override | `SPRING_PROFILES_ACTIVE`, the image tag, memory limits, volumes |
+| **Secrets** and **per-server values** | the server's `deploy/.env`, passed through by compose | DB password, tokens, keys, `SITE_HOST`, `ATMOS_ENVIRONMENT` |
+| Behaviour that differs by profile but must not be configurable | a guard in code | fake provider, polling, sandbox ATMOS, missing `CARD_TOKEN_KEY` under prod |
+
+No setting is defined in both a compose file and an `application-*.yaml`. Moved out of the
+compose files on 2026-12-09:
+
+| Was in | Setting | Now |
+|---|---|---|
+| `docker-compose.staging.yml` | `TELEGRAM_BOT_MODE: polling` | `application-staging.yaml` `app.bot.mode: ${TELEGRAM_BOT_MODE:polling}` |
+| `docker-compose.prod.yml` | `TELEGRAM_BOT_MODE: webhook` | `application-prod.yaml` `app.bot.mode: webhook` |
+| `docker-compose.prod.yml` | `SERVER_ERROR_INCLUDE_MESSAGE`, `…_BINDING_ERRORS`, `…_STACKTRACE`, `…_EXCEPTION` | `application-{prod,staging}.yaml` `server.error.*` |
+| `docker-compose.staging.yml` / `.prod.yml` | `APP_ENV` on the backend | derived from the profile (`BuildInfo`); still set on the web container, which needs it |
+| `docker-compose.staging.yml` / `.prod.yml` | `ATMOS_ENVIRONMENT: sandbox` / `production` (fixed) | `.env` (it says which side the keys in `.env` belong to); prod's compose refuses to start without it, the prod profile without `production` |
+
+Kept in compose on purpose: `UPLOADS_DIR=/app/uploads` (it must match the volume mounted
+beside it), `MINIAPP_URL=https://${SITE_HOST}` and `DB_URL` (per-server values), and
+`ATMOS_HOLD_MAX_MINUTES`' default `10080`, repeated from `application.yaml` because compose
+cannot leave a variable out and an empty string does not bind to a number. The same is why
+staging's bot mode cannot be switched from `.env`: an empty `TELEGRAM_BOT_MODE` would be
+"set". Both PostgreSQL commands state `max_connections=100`, the number the pool is sized
+against.
 
 ## GitHub Actions
 
@@ -437,7 +466,7 @@ is always the same origin, `/api`). Compose sets these on the container; all are
 | Variable | Example | Meaning |
 |---|---|---|
 | `SITE_HOST` | `52-63-72-179.sslip.io` | the public hostname (also read by the Caddyfile) |
-| `APP_ENV` | `staging` / `prod` | which environment, e.g. for a "staging" badge |
+| `APP_ENV` | `staging` / `prod` | which environment, e.g. for a "staging" badge (set by the compose override) |
 | `BOT_USERNAME` | `minipolya_test_bot` | without `@`; `https://t.me/<bot>/<app>` links |
 | `MINIAPP_SHORT_NAME` | `app` | the Mini App's short name from @BotFather |
 | `SUPPORT_USERNAME` | `minipolya_support` | without `@`; may be empty |

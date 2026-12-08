@@ -10,28 +10,22 @@
 services:
   postgres:
     # The server has 2 GB in total. Postgres gets 512 MB, ample for a test deployment;
-    # shared_buffers stays at the image default (128 MB), well inside it.
+    # shared_buffers stays at the image default (128 MB), well inside it. max_connections
+    # is stated because application-staging.yaml's pool (20) is sized against it.
+    command: ["postgres", "-c", "max_connections=100"]
     mem_limit: 512m
     mem_reservation: 256m
 
   backend:
     environment:
-      APP_ENV: staging
-
-      # staging: as strict as prod about secrets, the dev sign-in and the client IP; loose
-      # about exactly two things — fake payments are allowed and the bot may poll. `atmos`
-      # wires the real ATMOS client against the SANDBOX instead of the fake provider.
-      # Override in .env only to fall back to plain `staging` (fake payments) for a while.
-      # Never add `dev`.
+      # The profile is the one behaviour choice made here; what it means is in
+      # application-staging.yaml (bot polling by default, forwarded headers, no error
+      # detail, the connection pool, INFO logging). `atmos` wires the real ATMOS client
+      # against the SANDBOX. Override in .env only to fall back to plain `staging` (fake
+      # payments) for a while. Never add `dev`.
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-staging,atmos}
-
-      # A TEST bot, never production's: polling deletes the bot's webhook, and two processes
-      # must never poll the same bot (stop a local one while this runs).
-      TELEGRAM_BOT_MODE: polling
-
-      # The sandbox answers on the same host as production with credentials that look the
-      # same; this says which side these credentials are on. Never `production` here.
-      ATMOS_ENVIRONMENT: sandbox
+      # TELEGRAM_BOT_MODE is not set here: application-staging.yaml polls by default. A TEST
+      # bot, never production's — polling deletes the bot's webhook.
 
     # 900 MB, inside which the image's MaxRAMPercentage=70 gives the heap about 630 MB.
     # The JVM picks SerialGC at this size.
@@ -40,5 +34,6 @@ services:
 
   caddy:
     environment:
+      # For the web image's runtime config (the backend derives its own from the profile).
       APP_ENV: staging
     mem_limit: 128m

@@ -14,33 +14,23 @@ services:
     mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     mem_reservation: ${POSTGRES_MEM_RESERVATION:-512m}
     # A bit more of the database in memory than the image default (128 MB): about a quarter
-    # of the container's limit is the usual starting point.
-    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}"]
+    # of the container's limit is the usual starting point. max_connections is the image's
+    # default, stated because application-prod.yaml's pool (20) is sized against it.
+    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}", "-c", "max_connections=100"]
 
   backend:
     environment:
-      APP_ENV: prod
-
-      # Fixed, not read from .env: production is prod,atmos and nothing else. `prod` refuses
-      # the fake provider, polling, a missing webhook secret, a non-https Mini App URL and
-      # an ATMOS environment other than production.
+      # Fixed, not read from .env: production is prod,atmos and nothing else. What it means
+      # is in application-prod.yaml (webhook mode, forwarded headers, no error detail, the
+      # connection pool, INFO logging) and in the guards that refuse the fake provider,
+      # polling, a missing webhook secret, a non-https Mini App URL and any ATMOS
+      # environment other than production.
       SPRING_PROFILES_ACTIVE: prod,atmos
 
-      # Telegram calls POST https://$SITE_HOST/webhooks/telegram (the Caddyfile routes it here)
-      # with this secret in X-Telegram-Bot-Api-Secret-Token; anything else is 403. Register
-      # it once with deploy/set-telegram-webhook.sh.
-      TELEGRAM_BOT_MODE: webhook
+      # Per-server values from .env that this server cannot run without; compose stops with
+      # the message instead of the app starting and refusing.
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?set TELEGRAM_WEBHOOK_SECRET in .env (openssl rand -hex 32)}
-
-      # The prod profile refuses to start on anything else.
-      ATMOS_ENVIRONMENT: production
-
-      # No error detail in Spring's own error responses: GlobalExceptionHandler already
-      # answers with a generic message; this covers anything that reaches /error.
-      SERVER_ERROR_INCLUDE_MESSAGE: never
-      SERVER_ERROR_INCLUDE_BINDING_ERRORS: never
-      SERVER_ERROR_INCLUDE_STACKTRACE: never
-      SERVER_ERROR_INCLUDE_EXCEPTION: "false"
+      ATMOS_ENVIRONMENT: ${ATMOS_ENVIRONMENT:?set ATMOS_ENVIRONMENT=production in .env, beside the production ATMOS keys}
 
     # 2 GB by default: the heap gets ~1.4 GB (MaxRAMPercentage=70) and the JVM picks G1.
     mem_limit: ${BACKEND_MEM_LIMIT:-2g}
@@ -48,5 +38,6 @@ services:
 
   caddy:
     environment:
+      # For the web image's runtime config (the backend derives its own from the profile).
       APP_ENV: prod
     mem_limit: ${CADDY_MEM_LIMIT:-256m}
