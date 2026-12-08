@@ -162,4 +162,25 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
                OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId)
             """)
     Page<Game> findMyGames(@Param("userId") UUID userId, Pageable pageable);
+
+    /** {@code when=upcoming}: the user's games starting at or after {@code now} and still to be played. */
+    @Query("""
+            SELECT g FROM Game g
+            WHERE (g.creator.id = :userId
+                   OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId))
+              AND g.startsAt >= :now
+              AND g.status <> 'completed' AND g.status NOT LIKE 'cancelled%'
+            """)
+    Page<Game> findMyUpcomingGames(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                                   Pageable pageable);
+
+    /** {@code when=past}: the user's games that started already, or ended (completed or cancelled). */
+    @Query("""
+            SELECT g FROM Game g
+            WHERE (g.creator.id = :userId
+                   OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId))
+              AND (g.startsAt < :now OR g.status = 'completed' OR g.status LIKE 'cancelled%')
+            """)
+    Page<Game> findMyPastGames(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                               Pageable pageable);
 }

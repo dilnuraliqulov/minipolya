@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.minipolya.minipolya_backend.config.AppProperties;
@@ -43,6 +44,7 @@ import uz.minipolya.minipolya_backend.repository.GameRepository;
 import uz.minipolya.minipolya_backend.repository.StadiumRepository;
 import uz.minipolya.minipolya_backend.repository.TeamRepository;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
+import uz.minipolya.minipolya_backend.util.Pagination;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -431,6 +433,27 @@ public class GameService {
     @Transactional(readOnly = true)
     public Page<GameResponse> getMyGames(UUID userId, Pageable pageable) {
         return gameRepository.findMyGames(userId, pageable).map(this::toResponse);
+    }
+
+    /**
+     * The games the user is in, all of them (latest start first, as before), or split like
+     * the bookings (R29): {@code upcoming} — starting now or later and still to be played,
+     * soonest first; {@code past} — started already, or completed / cancelled, newest first.
+     * Anything else is 400 "Invalid when".
+     */
+    @Transactional(readOnly = true)
+    public Page<GameResponse> getMyGames(UUID userId, String when, int page, int size) {
+        if (when == null || when.isBlank()) {
+            return getMyGames(userId, Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt")));
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return switch (when) {
+            case "upcoming" -> gameRepository.findMyUpcomingGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))).map(this::toResponse);
+            case "past" -> gameRepository.findMyPastGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))).map(this::toResponse);
+            default -> throw new BadRequestException("Invalid when");
+        };
     }
 
     @Transactional
