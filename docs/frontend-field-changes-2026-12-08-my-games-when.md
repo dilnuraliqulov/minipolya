@@ -12,3 +12,7 @@
   on `GET /api/games/my` only, `stadiumCoverPhotoUrl` (the cover photo, relative like every
   upload; absent without photos) — the same three fields as `BookingResponse` (R31), so a
   game card can look like a booking card.
+- Games now reach `completed`: every 15 minutes a confirmed game whose hour has ended becomes
+  `completed` (`GameCompletionJob`, like the bookings' `BookingCompletionJob`), audited as the
+  new system action `GAME_COMPLETED` (`status` confirmed → completed). A completed game's chat
+  is closed (chat needs `confirmed`); the owner's cash / not-paid marks still accept it.

@@ -28,6 +28,9 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
     /** Used by GameTimeoutJob to find games past their start time. */
     List<Game> findByStatusAndStartsAtBefore(String status, OffsetDateTime time);
 
+    /** Used by GameCompletionJob to find played games awaiting completion. */
+    List<Game> findByStatusAndEndsAtBefore(String status, OffsetDateTime time);
+
     /**
      * Team games that have run out of time to find an opponent. Their cutoff is
      * the 3-hour point, not kick-off: a team arriving later could not get there.
