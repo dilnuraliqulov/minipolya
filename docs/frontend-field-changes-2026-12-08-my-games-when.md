@@ -8,3 +8,7 @@
   - absent — every game, latest start first, as before;
   - any other value — 400 `"Invalid when"`.
 - No response field changed; paging (`page`, `size`) is as before.
+- `GameResponse` adds `stadiumDistrict` and `stadiumFormat` (wherever it is returned) and,
+  on `GET /api/games/my` only, `stadiumCoverPhotoUrl` (the cover photo, relative like every
+  upload; absent without photos) — the same three fields as `BookingResponse` (R31), so a
+  game card can look like a booking card.

@@ -432,7 +432,29 @@ public class GameService {
 
     @Transactional(readOnly = true)
     public Page<GameResponse> getMyGames(UUID userId, Pageable pageable) {
-        return gameRepository.findMyGames(userId, pageable).map(this::toResponse);
+        return withCoverPhotos(gameRepository.findMyGames(userId, pageable));
+    }
+
+    /** A page of the player's games, each with its stadium's cover photo — one query for the page. */
+    private Page<GameResponse> withCoverPhotos(Page<Game> games) {
+        List<UUID> stadiumIds = games.getContent().stream()
+                .filter(g -> g.getStadium() != null)
+                .map(g -> g.getStadium().getId())
+                .distinct()
+                .toList();
+        java.util.Map<UUID, String> covers = new java.util.HashMap<>();
+        if (!stadiumIds.isEmpty()) {
+            for (Object[] row : gameRepository.findStadiumPhotoUrls(stadiumIds)) {
+                covers.putIfAbsent((UUID) row[0], (String) row[1]);
+            }
+        }
+        return games.map(game -> {
+            GameResponse dto = toResponse(game);
+            if (game.getStadium() != null) {
+                dto.setStadiumCoverPhotoUrl(covers.get(game.getStadium().getId()));
+            }
+            return dto;
+        });
     }
 
     /**
@@ -448,10 +470,10 @@ public class GameService {
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         return switch (when) {
-            case "upcoming" -> gameRepository.findMyUpcomingGames(userId, now,
-                    Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))).map(this::toResponse);
-            case "past" -> gameRepository.findMyPastGames(userId, now,
-                    Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))).map(this::toResponse);
+            case "upcoming" -> withCoverPhotos(gameRepository.findMyUpcomingGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))));
+            case "past" -> withCoverPhotos(gameRepository.findMyPastGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))));
             default -> throw new BadRequestException("Invalid when");
         };
     }

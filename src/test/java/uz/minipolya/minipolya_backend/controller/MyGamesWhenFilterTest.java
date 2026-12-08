@@ -36,6 +36,7 @@ class MyGamesWhenFilterTest {
     private GameRepository games;
 
     private User player;
+    private Stadium stadium;
     private Game lastWeek;
     private Game yesterdayConfirmed;
     private Game inAnHour;
@@ -45,7 +46,7 @@ class MyGamesWhenFilterTest {
     @BeforeEach
     void setUp() {
         player = data.user("Games When Player");
-        Stadium stadium = data.stadium(data.owner("Games When Owner"), "Games When Arena");
+        stadium = data.photos(data.stadium(data.owner("Games When Owner"), "Games When Arena"), 2);
         OffsetDateTime hour = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.HOURS);
         lastWeek = withStatus(data.teamGame(stadium, player, hour.minusDays(7)), "completed");
         // Started but never marked completed: still past, by its start.
@@ -98,6 +99,15 @@ class MyGamesWhenFilterTest {
         assertThat(ids("?when=past&size=2&page=1")).containsExactlyElementsOf(idsOf(lastWeek));
         mvc.perform(get("/api/games/my?when=past&size=2").header("Authorization", data.bearer(player)))
                 .andExpect(jsonPath("$.data.totalElements").value(3));
+    }
+
+    @Test
+    void eachGameNamesItsStadiumsCoverPhotoAndFormat() throws Exception {
+        String cover = stadium.getPhotos().stream()
+                .min(java.util.Comparator.comparingInt(p -> p.getPosition())).orElseThrow().getUrl();
+        mvc.perform(get("/api/games/my?when=upcoming").header("Authorization", data.bearer(player)))
+                .andExpect(jsonPath("$.data.content[0].stadiumCoverPhotoUrl").value(cover))
+                .andExpect(jsonPath("$.data.content[0].stadiumFormat").isNotEmpty());
     }
 
     @Test
