@@ -71,7 +71,8 @@ class CasualGameCardPaymentTest {
         card = SavedCard.builder().id(UUID.randomUUID()).user(player).providerToken("tok").isActive(true).build();
 
         when(gameRepository.findById(GAME_ID)).thenReturn(Optional.of(game));
-        when(participants.findByGameIdAndUserId(GAME_ID, PLAYER_ID)).thenReturn(Optional.of(participant));
+        // chargeGameShare locks the participant row (C3).
+        when(participants.findForUpdateByGameIdAndUserId(GAME_ID, PLAYER_ID)).thenReturn(Optional.of(participant));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(ProviderStubs.savedWithId());
         ProviderStubs.behaveLikeAtmos(provider);
     }

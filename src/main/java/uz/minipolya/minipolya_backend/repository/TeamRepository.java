@@ -17,6 +17,15 @@ public interface TeamRepository extends JpaRepository<Team, UUID> {
 
     Optional<Team> findByInviteCode(String inviteCode);
 
+    /**
+     * The team, its row locked until the transaction ends: two requests that put one team into
+     * a game run one after the other, and the second sees the first's committed game.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
+    @Query("SELECT t FROM Team t WHERE t.id = :id")
+    Optional<Team> findForUpdate(@Param("id") UUID id);
+
     /** Every team a user leads or belongs to, its leader loaded with it, by name. */
     @Query("""
             SELECT t FROM Team t JOIN FETCH t.leader

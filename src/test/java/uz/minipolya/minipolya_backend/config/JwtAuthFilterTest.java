@@ -97,14 +97,43 @@ class JwtAuthFilterTest {
         HttpServletResponse response = new MockHttpServletResponse();
         when(userRepository.findById(USER_ID))
                 .thenReturn(Optional.of(User.builder().id(USER_ID).name("Active").isBlocked(false).build()));
-        when(jwtProvider.isOwner("valid-token")).thenReturn(false);
-        when(jwtProvider.isAdmin("valid-token")).thenReturn(false);
 
         filter().doFilterInternal(request, response, filterChain);
 
         assertThat(response.getStatus()).isEqualTo(200);
         verify(filterChain).doFilter(request, response);
         assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal()).isEqualTo(USER_ID);
+    }
+
+    @Test
+    void rightsComeFromTheStoredUserNotFromTheTokensClaims() throws Exception {
+        HttpServletRequest request = requestWithToken();
+        // The token was issued while the user was an admin and an owner; both were taken away since.
+        when(jwtProvider.isOwner("valid-token")).thenReturn(true);
+        when(jwtProvider.isAdmin("valid-token")).thenReturn(true);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(User.builder().id(USER_ID).name("Demoted").isAdmin(false).isOwner(false).build()));
+
+        filter().doFilterInternal(request, new MockHttpServletResponse(), filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting(Object::toString)
+                .containsExactly("ROLE_USER");
+    }
+
+    @Test
+    void aRoleGrantedAfterTheTokenWasIssuedCountsAtOnce() throws Exception {
+        HttpServletRequest request = requestWithToken();
+        when(jwtProvider.isOwner("valid-token")).thenReturn(false);
+        when(jwtProvider.isAdmin("valid-token")).thenReturn(false);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(User.builder().id(USER_ID).name("Promoted").isAdmin(true).isOwner(true).build()));
+
+        filter().doFilterInternal(request, new MockHttpServletResponse(), filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting(Object::toString)
+                .containsExactlyInAnyOrder("ROLE_USER", "ROLE_OWNER", "ROLE_ADMIN");
     }
 
     @Test

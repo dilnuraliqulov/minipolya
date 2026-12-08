@@ -139,8 +139,16 @@ public class GameService {
             if (request.getTeamAId() == null) {
                 throw new BadRequestException("teamAId is required for a team_vs_team game");
             }
-            teamA = teamRepository.findById(request.getTeamAId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Team not found"));
+            // Locked until this game commits: parallel creates by one team run one at a time,
+            // and createWaitingGame refuses the second (one game per team per hour).
+            // A lock not granted in time: another request is putting this team into a game.
+            try {
+                teamA = teamRepository.findForUpdate(request.getTeamAId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Team not found"));
+            } catch (org.springframework.dao.PessimisticLockingFailureException ex) {
+                log.info("Team {} busy: its row lock was not granted in time", request.getTeamAId());
+                throw new uz.minipolya.minipolya_backend.exception.TeamAlreadyPlayingException(creator.getLanguage());
+            }
             if (!teamA.getLeader().getId().equals(creatorUserId)) {
                 throw new ForbiddenException("Only the team leader can create a team game");
             }

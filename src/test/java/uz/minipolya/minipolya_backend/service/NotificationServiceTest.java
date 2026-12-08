@@ -65,6 +65,62 @@ class NotificationServiceTest {
         assertThat(result.isSentViaTelegram()).isFalse();
     }
 
+    /**
+     * Inside a transaction nothing is saved or sent until it commits — so no second connection
+     * is taken while the caller holds row locks — and nothing at all when it rolls back.
+     */
+    @Test
+    void insideATransactionTheNotificationWaitsForTheCommitAndIsDroppedOnRollback() {
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(User.builder().id(USER_ID).name("Player").telegramId(123456L).build()));
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(telegramBotService.sendMessage(anyLong(), anyString())).thenReturn(true);
+
+        List<org.springframework.transaction.support.TransactionSynchronization> committed = inTransaction(() ->
+                assertThat(service.notify(USER_ID, Notification.Type.GAME_CONFIRMED, "T", "B",
+                        Notification.ReferenceType.GAME, GAME_REFERENCE_ID)).isNull());
+        verify(notificationRepository, org.mockito.Mockito.never()).save(any(Notification.class));
+        verify(telegramBotService, org.mockito.Mockito.never()).sendMessage(anyLong(), anyString());
+
+        committed.forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+        verify(notificationRepository, org.mockito.Mockito.atLeastOnce()).save(any(Notification.class));
+        verify(telegramBotService).sendMessage(anyLong(), anyString());
+
+        // Rolled back: the registered work is simply never run.
+        org.mockito.Mockito.clearInvocations(notificationRepository, telegramBotService);
+        inTransaction(() -> service.notify(USER_ID, Notification.Type.GAME_CONFIRMED, "T", "B",
+                Notification.ReferenceType.GAME, GAME_REFERENCE_ID));
+        verify(notificationRepository, org.mockito.Mockito.never()).save(any(Notification.class));
+        verify(telegramBotService, org.mockito.Mockito.never()).sendMessage(anyLong(), anyString());
+    }
+
+    @Test
+    void aFailureAfterTheCommitIsLoggedNotThrown() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(User.builder().id(USER_ID).name("Player").build()));
+        when(notificationRepository.save(any(Notification.class))).thenThrow(new IllegalStateException("db down"));
+
+        List<org.springframework.transaction.support.TransactionSynchronization> committed = inTransaction(() ->
+                service.notify(USER_ID, Notification.Type.GAME_CONFIRMED, "T", "B",
+                        Notification.ReferenceType.GAME, GAME_REFERENCE_ID));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> committed.forEach(
+                org.springframework.transaction.support.TransactionSynchronization::afterCommit))
+                .doesNotThrowAnyException();
+    }
+
+    /** Runs {@code work} as if inside a transaction; returns what it registered for after the commit. */
+    private static List<org.springframework.transaction.support.TransactionSynchronization> inTransaction(Runnable work) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            work.run();
+            return List.copyOf(org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations());
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     @Test
     void notifyPushesViaTelegramWhenUserHasChatId() {
         when(userRepository.findById(USER_ID))

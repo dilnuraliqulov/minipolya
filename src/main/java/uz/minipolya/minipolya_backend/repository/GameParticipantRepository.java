@@ -18,6 +18,16 @@ public interface GameParticipantRepository extends JpaRepository<GameParticipant
 
     Optional<GameParticipant> findByGameIdAndUserId(UUID gameId, UUID userId);
 
+    /**
+     * As {@link #findByGameIdAndUserId}, the row locked until the transaction ends, so two
+     * payments of one player's share run one after the other.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
+    @Query("SELECT gp FROM GameParticipant gp WHERE gp.game.id = :gameId AND gp.user.id = :userId")
+    Optional<GameParticipant> findForUpdateByGameIdAndUserId(@Param("gameId") UUID gameId,
+                                                             @Param("userId") UUID userId);
+
     List<GameParticipant> findByUserId(UUID userId);
 
     int countByGameIdAndStatus(UUID gameId, GameParticipant.Status status);

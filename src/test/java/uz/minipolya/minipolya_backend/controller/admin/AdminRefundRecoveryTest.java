@@ -277,9 +277,18 @@ class AdminRefundRecoveryTest {
 
     // ---- Not failed refunds ----
 
+    /**
+     * A hold on a booking of its own: the shared booking already has its paid BOOKING row, and
+     * one booking has one live BOOKING payment (index uq_payments_booking_live).
+     */
+    private Payment heldOnItsOwnBooking() {
+        Booking other = data.booking(booking.getStadium(), data.user("Hold Player"), START.plusHours(3), "confirmed");
+        return data.cardPayment(other, 7_620_000L, 5_076_143L, 120_000L, null, Payment.Status.HELD);
+    }
+
     @Test
     void aHoldThatCannotBeReleasedIsLeftForTheJobNotCountedAsAFailedRefund() throws Exception {
-        Payment held = data.cardPayment(booking, 7_620_000L, 5_076_143L, 120_000L, null, Payment.Status.HELD);
+        Payment held = heldOnItsOwnBooking();
         doThrow(new PaymentProviderException("STPIMS-ERR-500", "Internal error"))
                 .when(paymentProvider).releaseHold(anyString());
 
@@ -313,7 +322,7 @@ class AdminRefundRecoveryTest {
 
     @Test
     void aHoldAlreadyGoneIsStillReleasedNormally() {
-        Payment held = data.cardPayment(booking, 7_620_000L, 5_076_143L, 120_000L, null, Payment.Status.HELD);
+        Payment held = heldOnItsOwnBooking();
         doThrow(new HoldCancelledException("STPIMS-ERR-145")).when(paymentProvider).releaseHold(anyString());
 
         paymentService.giveBackInFull(held, "Slot taken");

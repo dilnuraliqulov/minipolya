@@ -28,6 +28,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
      * remainder charge settle one at a time, and the second sees the first's outcome.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = RowLock.TIMEOUT_HINT, value = RowLock.TIMEOUT_MS))
     @Query("SELECT b FROM Booking b WHERE b.id = :id")
     Optional<Booking> findForUpdate(@Param("id") UUID id);
 

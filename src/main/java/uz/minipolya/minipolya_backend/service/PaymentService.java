@@ -22,7 +22,9 @@ import uz.minipolya.minipolya_backend.entity.SavedCard;
 import uz.minipolya.minipolya_backend.entity.Payment;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.BadRequestException;
+import uz.minipolya.minipolya_backend.exception.BookingPaymentConflictException;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
+import uz.minipolya.minipolya_backend.exception.LivePaymentConflict;
 import uz.minipolya.minipolya_backend.exception.ProviderUnavailableException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.mapper.PaymentMapper;
@@ -257,7 +259,8 @@ public class PaymentService {
     @Transactional
     public Payment openJoinCharge(GameTeam joining) {
         CardFeeSplit split = joinSplit(joining);
-        Payment row = paymentRepository.save(teamGameRow(joining, split, Payment.PaymentType.TEAM_GAME));
+        // Flushed: a second live join charge of this team is refused here (062), before step 1.
+        Payment row = insertPaymentRow(teamGameRow(joining, split, Payment.PaymentType.TEAM_GAME));
         log.info("Join charge opened: gameTeamId={} paymentId={} amount={}",
                 joining.getId(), row.getId(), split.playerAmount());
         return row;
@@ -512,7 +515,15 @@ public class PaymentService {
         if (payment.getId() == null) {
             return true; // not saved yet: nobody else can have touched it
         }
+        // Bounded like every other row lock (RowLock): a native query takes no hint, so the
+        // timeout is set around it and put back. Not granted in time → the exception ends the
+        // transaction (and the setting with it): 409, see GlobalExceptionHandler.
+        String previousTimeout = paymentRepository.currentLockTimeout();
+        paymentRepository.setLocalLockTimeout(uz.minipolya.minipolya_backend.repository.RowLock.TIMEOUT_MS);
         String committed = paymentRepository.lockStatus(payment.getId());
+        if (previousTimeout != null) {
+            paymentRepository.setLocalLockTimeout(previousTimeout);
+        }
         if (committed == null || Payment.Status.fromValue(committed) == payment.getStatus()) {
             return true;
         }
@@ -855,13 +866,37 @@ public class PaymentService {
     // ---- The provider ----
 
     /**
+     * Writes a new payment row and flushes it at once — before any provider call — so the
+     * database's one-live-payment indexes (changeset 062) refuse a second payment of the same
+     * thing before any money moves. A parallel request inserting the same live row waits for
+     * this transaction and then fails here: 409 {@code PAYMENT_IN_PROGRESS}, no provider call.
+     */
+    private Payment insertPaymentRow(Payment row) {
+        try {
+            Payment saved = paymentRepository.save(row);
+            paymentRepository.flush();
+            return saved;
+        } catch (DataIntegrityViolationException ex) {
+            if (LivePaymentConflict.matches(ex)) {
+                log.info("Second live payment refused by the database: type={} bookingId={} gameTeamId={} gameId={}",
+                        row.getPaymentType().getValue(),
+                        row.getBooking() == null ? null : row.getBooking().getId(),
+                        row.getGameTeam() == null ? null : row.getGameTeam().getId(),
+                        row.getGame() == null ? null : row.getGame().getId());
+                throw LivePaymentConflict.conflict();
+            }
+            throw ex;
+        }
+    }
+
+    /**
      * Writes the row ({@code processing}; its id is the provider's {@code account}), then
      * creates and confirms the charge, and moves the row on to what the provider said.
      * A timeout leaves it {@code processing}: the money may or may not have moved, so
      * nothing here may assume either — PaymentReconcileJob asks the provider later.
      */
     private Payment chargeCard(Payment row, SavedCard card, CardFeeSplit split, User owner) {
-        Payment saved = paymentRepository.save(row);
+        Payment saved = insertPaymentRow(row);
         PendingCharge pending = null;
         try {
             pending = paymentProvider.charge(ChargeRequest.withToken(
@@ -930,7 +965,7 @@ public class PaymentService {
     private Payment holdCard(Payment row, SavedCard card, CardFeeSplit split, User owner, int minutes) {
         // Set before the call, so even a hold whose creation went unanswered is known to be a hold.
         row.setHoldExpiresAt(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).plusMinutes(minutes));
-        Payment saved = paymentRepository.save(row);
+        Payment saved = insertPaymentRow(row);
         HoldOutcome created = null;
         try {
             created = paymentProvider.hold(new HoldRequest(
@@ -1249,6 +1284,10 @@ public class PaymentService {
                 .refundOfPayment(original);
     }
 
+    /** A share payment on its way or arrived: no second one may start. */
+    private static final Set<Payment.Status> SHARE_TAKEN_OR_TAKING =
+            Set.of(Payment.Status.PROCESSING, Payment.Status.PAID, Payment.Status.COMPLETED);
+
     /**
      * A casual player's share charged to a saved card. On success the game hears of it as
      * it does from the legacy webhook; a lost answer leaves the row processing for the
@@ -1261,10 +1300,16 @@ public class PaymentService {
         if ("team_vs_team".equals(game.getType())) {
             throw new BadRequestException("A team game is paid when creating or joining it");
         }
-        GameParticipant participant = gameParticipantRepository.findByGameIdAndUserId(gameId, userId)
+        // Locked: two taps on "Pay" run one after the other, and the second sees the first's row.
+        GameParticipant participant = gameParticipantRepository.findForUpdateByGameIdAndUserId(gameId, userId)
                 .orElseThrow(() -> new BadRequestException("Join the game before paying"));
         if (participant.getStatus() == GameParticipant.Status.PAID) {
             throw new BadRequestException("Already paid");
+        }
+        if (paymentRepository.existsByGameIdAndUserIdAndPaymentTypeAndStatusIn(gameId, userId,
+                Payment.PaymentType.GAME_SHARE, SHARE_TAKEN_OR_TAKING)) {
+            throw new BookingPaymentConflictException(BookingPaymentConflictException.IN_PROGRESS,
+                    "A payment of your share is already being processed");
         }
         CardFeeSplit share = gameShareSplit(game);
         Payment row = Payment.builder()

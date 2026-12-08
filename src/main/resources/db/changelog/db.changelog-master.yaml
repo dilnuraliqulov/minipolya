@@ -123,3 +123,5 @@ databaseChangeLog:
       file: db/changelog/changes/061-team-invite-sharing.sql
   - include:
       file: db/changelog/changes/058-stadium-format-6x6.sql
+  - include:
+      file: db/changelog/changes/062-live-payment-unique-indexes.sql

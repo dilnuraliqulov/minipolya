@@ -82,6 +82,15 @@ See "Payments → Team game money → ATMOS operations" for holds, captures and 
 amount goes on **HOLD** (`payments.status = held`, type `team_game`). No slot is booked. A
 declined card means no game at all.
 
+*One game per team per hour.* Creating and joining both lock the team's row
+(`TeamRepository.findForUpdate`) and refuse with **409 `TEAM_ALREADY_PLAYING`** when the team
+is already `active` or `joining` on an `open`/`confirmed` game whose hour overlaps, at any
+stadium. That is also what makes ten parallel taps on "Create" hold the card once: a waiting
+game holds no slot, so the overlap constraint cannot. Every new card payment row (charge,
+hold, join charge) is flushed before the provider is called, so the one-live-payment indexes
+of changeset 062 refuse a second one before money moves (409 `PAYMENT_IN_PROGRESS`) — for a
+create or join a safety net behind the two refusals above, which come first.
+
 *Joining (→ CONFIRMED).* Order matters, every failure leaves nobody paying for a game
 that will not happen, and **each step commits on its own** (`TeamGameService.join`,
 deliberately not one transaction — `GameService.joinGame` is not `@Transactional`), so a

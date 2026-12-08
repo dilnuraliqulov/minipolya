@@ -37,6 +37,7 @@ import uz.minipolya.minipolya_backend.exception.PaymentPendingException;
 import uz.minipolya.minipolya_backend.exception.PaymentStepFailedException;
 import uz.minipolya.minipolya_backend.exception.ProviderUnavailableException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
+import uz.minipolya.minipolya_backend.exception.TeamAlreadyPlayingException;
 import uz.minipolya.minipolya_backend.exception.SlotAlreadyBookedException;
 import uz.minipolya.minipolya_backend.repository.BookingRepository;
 import uz.minipolya.minipolya_backend.repository.GameParticipantRepository;
@@ -158,6 +159,8 @@ public class TeamGameService {
             throw new BadRequestException("cardId is required to create a team game");
         }
         SavedCard card = savedCardService.requireOwnedCard(leader.getId(), cardId);
+        // The caller (GameService.createGame) has the team's row locked.
+        requireTeamFree(teamA, game.getStartsAt(), game.getEndsAt(), leader.getLanguage());
         int holdMinutes = holdMinutes(game, OffsetDateTime.now(ZoneOffset.UTC));
 
         GameTeam sideA = gameTeamRepository.saveAndFlush(
@@ -275,6 +278,36 @@ public class TeamGameService {
             "The card payment could not be confirmed; the game is still looking for an opponent. "
                     + "If the money was taken it will be returned in full";
 
+    /** A team on (or joining) a live game: one at a time per hour. */
+    private static final Set<GameTeam.Status> TEAM_IN_GAME = Set.of(GameTeam.Status.ACTIVE, GameTeam.Status.JOINING);
+
+    /**
+     * One team plays one game an hour. Call it holding the team's row lock
+     * ({@code TeamRepository.findForUpdate}), so a parallel request waits and then sees this
+     * one's game.
+     *
+     * @throws TeamAlreadyPlayingException 409 {@code TEAM_ALREADY_PLAYING}
+     */
+    private void requireTeamFree(Team team, OffsetDateTime startsAt, OffsetDateTime endsAt, String language) {
+        if (gameTeamRepository.teamPlaysBetween(team.getId(), TEAM_IN_GAME, startsAt, endsAt)) {
+            throw new TeamAlreadyPlayingException(language);
+        }
+    }
+
+    /**
+     * The team's row lock. Another request holding it past the lock timeout is putting this
+     * team into a game right now: 409 {@code TEAM_ALREADY_PLAYING}, not a 500.
+     */
+    private Team lockTeam(UUID teamId, String language) {
+        try {
+            return teamRepository.findForUpdate(teamId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Team not found"));
+        } catch (org.springframework.dao.PessimisticLockingFailureException ex) {
+            log.info("Team {} busy: its row lock was not granted in time", teamId);
+            throw new TeamAlreadyPlayingException(language);
+        }
+    }
+
     /** What step 0 recorded. */
     private record JoinStart(UUID gameTeamId, UUID paymentId) {
     }
@@ -300,6 +333,9 @@ public class TeamGameService {
         // Not always side B. When the creating team walks out of a confirmed
         // game the team left behind is on side B, so the newcomer takes A.
         Side freeSide = freeSideOf(game);
+        // Locked until this step commits, then checked: one game per team per hour.
+        lockTeam(teamB.getId(), leader.getLanguage());
+        requireTeamFree(teamB, game.getStartsAt(), game.getEndsAt(), leader.getLanguage());
         GameTeam joining;
         try {
             GameTeam entry = teamEntry(game, teamB, leader, freeSide, option);
@@ -717,6 +753,10 @@ public class TeamGameService {
         return given;
     }
 
+    /** A remainder payment on its way or arrived: no second one may start. */
+    private static final Set<Payment.Status> REMAINDER_TAKEN_OR_TAKING = Set.of(
+            Payment.Status.PROCESSING, Payment.Status.PAID, Payment.Status.CAPTURE_PENDING);
+
     /**
      * A leader settles their own team's remainder from a saved card. Allowed
      * before or after the game is played — paying late is still paying.
@@ -724,14 +764,28 @@ public class TeamGameService {
      * @throws BadRequestException 400 "Already paid" when this team owes
      *                             nothing, whether because it already settled
      *                             or because its advance covered the pitch
+     * @throws uz.minipolya.minipolya_backend.exception.BookingPaymentConflictException
+     *         409 {@code PAYMENT_IN_PROGRESS} while a remainder payment of the team is
+     *         processing, or has already arrived
      */
     @Transactional(noRollbackFor = uz.minipolya.minipolya_backend.exception.PaymentStepFailedException.class)
     public GameTeam payRemainder(UUID gameId, UUID userId, UUID cardId) {
-        Game game = requireGame(gameId);
+        // Locked first, before anything loads the team: two taps run one after the other and
+        // the second reads the first's committed rows (a lock on a copy already loaded would not).
         GameTeam team = gameTeamRepository
-                .findByGameIdAndLeaderIdAndStatus(gameId, userId, GameTeam.Status.ACTIVE)
+                .findForUpdateByGameIdAndLeaderIdAndStatus(gameId, userId, GameTeam.Status.ACTIVE)
                 .orElseThrow(() -> new ForbiddenException("You do not lead a team in this game"));
+        Game game = requireGame(gameId);
         requireOwing(team);
+        boolean remainderTakenOrTaking = paymentService.teamPayments(team.getId()).stream()
+                .filter(p -> p.getPaymentType() == Payment.PaymentType.REMAINDER)
+                .filter(p -> p.getAmount() != null && p.getAmount() > 0)
+                .anyMatch(p -> REMAINDER_TAKEN_OR_TAKING.contains(p.getStatus()));
+        if (remainderTakenOrTaking) {
+            throw new uz.minipolya.minipolya_backend.exception.BookingPaymentConflictException(
+                    uz.minipolya.minipolya_backend.exception.BookingPaymentConflictException.IN_PROGRESS,
+                    "A payment of this team's remainder is being processed");
+        }
 
         SavedCard card = savedCardService.requireOwnedCard(userId, cardId);
         Payment payment = paymentService.chargeForTeamGame(team, card, Payment.PaymentType.REMAINDER);

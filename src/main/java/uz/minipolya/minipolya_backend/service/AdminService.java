@@ -78,10 +78,12 @@ public class AdminService {
     private final AdminStadiumService adminStadiumService;
     private final OwnerLegalDetailsService ownerLegalDetailsService;
     private final AdminUserService adminUserService;
+    /** The overview's "today" and "now" (the stats and charts); a test pins it. */
+    private final java.time.Clock clock;
 
     @Transactional(readOnly = true)
     public AdminPlatformStatsResponse getPlatformStats() {
-        LocalDate today = LocalDate.now(TASHKENT);
+        LocalDate today = uz.minipolya.minipolya_backend.util.TashkentDays.today(clock);
         OffsetDateTime todayStart = startOfDay(today);
         OffsetDateTime todayEnd = startOfDay(today.plusDays(1));
         LocalDate weekStartDate = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -89,7 +91,7 @@ public class AdminService {
         OffsetDateTime weekEnd = startOfDay(weekStartDate.plusWeeks(1));
         OffsetDateTime monthStart = startOfDay(today.withDayOfMonth(1));
         OffsetDateTime monthEnd = startOfDay(today.withDayOfMonth(1).plusMonths(1));
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime now = OffsetDateTime.now(clock);
         // Last month's 1st up to and including the same day of the month (its last day if
         // last month is shorter): the stretch this month's revenue so far is compared with.
         LocalDate previousMonthFirst = today.withDayOfMonth(1).minusMonths(1);
@@ -141,7 +143,7 @@ public class AdminService {
      */
     @Transactional(readOnly = true)
     public OwnerRevenueResponse getPlatformRevenue() {
-        LocalDate today = LocalDate.now(TASHKENT);
+        LocalDate today = uz.minipolya.minipolya_backend.util.TashkentDays.today(clock);
         LocalDate first = today.minusDays(CHART_DAYS - 1);
         Map<LocalDate, Long> bookings = dailyBookingCounts(first, today);
         List<DailyRevenue> daily = revenueService.daily(first, today).entrySet().stream()
@@ -162,7 +164,7 @@ public class AdminService {
      */
     @Transactional(readOnly = true)
     public List<DailyBookingCountResponse> getDailyBookings() {
-        LocalDate today = LocalDate.now(TASHKENT);
+        LocalDate today = uz.minipolya.minipolya_backend.util.TashkentDays.today(clock);
         return dailyBookingCounts(today.minusDays(CHART_DAYS - 1), today).entrySet().stream()
                 .map(e -> DailyBookingCountResponse.builder().date(e.getKey()).bookingCount(e.getValue()).build())
                 .toList();
