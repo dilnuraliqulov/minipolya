@@ -127,3 +127,5 @@ databaseChangeLog:
       file: db/changelog/changes/062-live-payment-unique-indexes.sql
   - include:
       file: db/changelog/changes/063-user-photo-url.sql
+  - include:
+      file: db/changelog/changes/064-user-avatar.sql

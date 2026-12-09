@@ -113,6 +113,34 @@ class UserProfileTest {
     }
 
     @Test
+    void aPictureFromTheSetIsKeptAndAnEmptyOneGoesBackToTheTelegramPhoto() throws Exception {
+        mvc.perform(get("/api/users/me").header("Authorization", token))
+                .andExpect(jsonPath("$.data.avatar").doesNotExist());
+
+        patchMe("{\"avatar\":\"ball-fire\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.avatar").value("ball-fire"));
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getAvatar()).isEqualTo("ball-fire");
+
+        // Another field alone leaves the picture as it is.
+        patchMe("{\"firstName\":\"Jasur\"}").andExpect(jsonPath("$.data.avatar").value("ball-fire"));
+
+        patchMe("{\"avatar\":\"\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.avatar").doesNotExist());
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getAvatar()).isNull();
+    }
+
+    @Test
+    void onlyThePicturesOfTheSetAreAccepted() throws Exception {
+        for (String avatar : new String[] {"dragon", "BALL", " ball", "https://example.com/x.png", "../ball"}) {
+            patchMe("{\"avatar\":\"" + avatar + "\"}").andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("avatar must be one of the Mini App's profile pictures"));
+        }
+        assertThat(userRepository.findById(player.getId()).orElseThrow().getAvatar()).isNull();
+    }
+
+    @Test
     void aTypedPhoneIsRefusedBecauseItCannotBeVerified() throws Exception {
         patchMe("{\"phone\":\"+998901234567\"}")
                 .andExpect(status().isBadRequest())

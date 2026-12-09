@@ -41,6 +41,8 @@ public class UserResponse {
     private String language;
     /** The Telegram profile photo (an https://t.me/ link); absent until Telegram sends one. */
     private String photoUrl;
+    /** The picture picked from the Mini App's set (e.g. "ball"); absent when none was picked. */
+    private String avatar;
 
     @JsonProperty("isOwner")
     private boolean isOwner;

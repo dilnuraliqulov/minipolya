@@ -34,7 +34,7 @@
   user info, up to 512 — `AuthService.safePhotoUrl`; anything else is ignored) and differs
   from the saved one. A sign-in without one (the bot, or a launch where Telegram sends none)
   keeps the saved link. Only the link is stored, never the image; not audited (the user never
-  sets it). `UserResponse.photoUrl` carries it, absent until Telegram sends one. Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
+  sets it). `UserResponse.photoUrl` carries it, absent until Telegram sends one. **A picture from the Mini App's set**: `PATCH /api/users/me` `avatar` takes one of `ProfileAvatars.IDS` (`ball`, `boot`, … — the images ship with the Mini App; only the id is stored in `users.avatar`), `""` clears it, anything else is 400; `UserResponse.avatar`, absent when none was picked. The Mini App shows it before the Telegram photo. Audited `PROFILE_UPDATED` (PLAYER). **`phone` is not editable here**: the
   phone already saved is accepted (no change), any other value is **400
   `PHONE_NOT_EDITABLE`** — a typed number cannot be verified.
 

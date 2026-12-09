@@ -9,3 +9,14 @@
   (`https://*.telesco.pe`, `https://*.cdn-telegram.org`) (`deploy/Caddyfile`); the frontend's
   `vite.config.ts` preview headers do the same.
 - Migration `063-user-photo-url.sql` adds `users.photo_url VARCHAR(512)`.
+
+## The picture from the Mini App's set
+
+- `GET /api/users/me` and the sign-in's `user` add **`avatar`**: the id of the profile picture
+  the user picked from the Mini App's set; absent when none was picked.
+- `PATCH /api/users/me` takes **`avatar`**: one of `ball`, `boot`, `gloves`, `trophy`, `jersey`,
+  `whistle`, `goal`, `floodlight`, `medal`, `armband`, `armband-amber`, `ball-fire`
+  (`ProfileAvatars.IDS`) sets it; `""` clears it (back to the Telegram photo); anything else is
+  400 `"avatar must be one of the Mini App's profile pictures"`. Audited in `PROFILE_UPDATED`
+  as the field `avatar`.
+- Migration `064-user-avatar.sql` adds `users.avatar VARCHAR(32)`.

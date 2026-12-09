@@ -24,12 +24,13 @@ public interface UserMapper {
     UserResponse toResponse(User user);
 
     /** Applies only the non-null fields from the request onto the existing user. */
-    // firstName, lastName and phone are validated and applied by UserService.
+    // firstName, lastName, phone and avatar are validated and applied by UserService.
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "firstName", ignore = true)
     @Mapping(target = "lastName", ignore = true)
     @Mapping(target = "phone", ignore = true)
     @Mapping(target = "phoneVerifiedAt", ignore = true)
     @Mapping(target = "languageChosenAt", ignore = true)
+    @Mapping(target = "avatar", ignore = true)
     void updateUserFromRequest(UpdateUserRequest request, @MappingTarget User user);
 }
