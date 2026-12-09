@@ -13,7 +13,7 @@ public final class ProfileAvatars {
     public static final Set<String> IDS = Set.of(
             "ball", "boot", "gloves", "trophy",
             "jersey", "whistle", "goal", "floodlight",
-            "medal", "armband", "armband-amber", "ball-fire");
+            "medal", "armband", "corner-flag", "ball-fire");
 
     private ProfileAvatars() {
     }
