@@ -28,8 +28,18 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
     /** Used by GameTimeoutJob to find games past their start time. */
     List<Game> findByStatusAndStartsAtBefore(String status, OffsetDateTime time);
 
-    /** Used by GameCompletionJob to find played games awaiting completion. */
-    List<Game> findByStatusAndEndsAtBefore(String status, OffsetDateTime time);
+    /**
+     * GameCompletionJob: every {@code confirmed} game whose hour ended before {@code now}
+     * becomes {@code completed}, in one conditional statement, and the ids it changed come
+     * back. A game cancelled meanwhile is no longer {@code confirmed}, so it is left alone —
+     * the job never writes a stale copy of a row over a cancellation.
+     */
+    @Query(value = """
+            UPDATE games SET status = 'completed', updated_at = :now
+            WHERE status = 'confirmed' AND ends_at < :now
+            RETURNING id
+            """, nativeQuery = true)
+    List<UUID> completeEndedConfirmedGames(@Param("now") OffsetDateTime now);
 
     /**
      * Team games that have run out of time to find an opponent. Their cutoff is

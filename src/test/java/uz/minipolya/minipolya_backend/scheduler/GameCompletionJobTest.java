@@ -21,7 +21,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,24 +49,27 @@ class GameCompletionJobTest {
     }
 
     @Test
-    void completesEveryConfirmedGameThatHasAlreadyEnded() {
+    void completesEndedConfirmedGamesInOneConditionalUpdate() {
         Game a = confirmed();
         Game b = confirmed();
-        when(gameRepository.findByStatusAndEndsAtBefore(eq("confirmed"), any(OffsetDateTime.class)))
-                .thenReturn(List.of(a, b));
+        when(gameRepository.completeEndedConfirmedGames(any(OffsetDateTime.class)))
+                .thenReturn(List.of(a.getId(), b.getId()));
+        when(gameRepository.findAllById(List.of(a.getId(), b.getId()))).thenReturn(List.of(a, b));
 
         job.completePlayedGames();
 
-        assertThat(a.getStatus()).isEqualTo("completed");
-        assertThat(b.getStatus()).isEqualTo("completed");
-        verify(gameRepository).saveAll(List.of(a, b));
+        // The statement itself changes the rows: nothing is saved back from a loaded copy.
+        verify(gameRepository).completeEndedConfirmedGames(any(OffsetDateTime.class));
+        verify(gameRepository, never()).saveAll(any());
+        verify(gameRepository, never()).save(any());
     }
 
     @Test
     void recordsEachCompletionInTheAuditLog() {
         Game game = confirmed();
-        when(gameRepository.findByStatusAndEndsAtBefore(eq("confirmed"), any(OffsetDateTime.class)))
-                .thenReturn(List.of(game));
+        when(gameRepository.completeEndedConfirmedGames(any(OffsetDateTime.class)))
+                .thenReturn(List.of(game.getId()));
+        when(gameRepository.findAllById(List.of(game.getId()))).thenReturn(List.of(game));
 
         job.completePlayedGames();
 
@@ -83,12 +85,11 @@ class GameCompletionJobTest {
 
     @Test
     void doesNothingWhenNoConfirmedGameHasEnded() {
-        when(gameRepository.findByStatusAndEndsAtBefore(eq("confirmed"), any(OffsetDateTime.class)))
-                .thenReturn(List.of());
+        when(gameRepository.completeEndedConfirmedGames(any(OffsetDateTime.class))).thenReturn(List.of());
 
         job.completePlayedGames();
 
-        verify(gameRepository, never()).saveAll(any());
+        verify(gameRepository, never()).findAllById(any());
         verify(auditService, never()).record(any());
     }
 }

@@ -16,6 +16,7 @@ import uz.minipolya.minipolya_backend.service.AuditService;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Closes the game lifecycle the way {@link BookingCompletionJob} closes a booking's: every
@@ -40,17 +41,15 @@ public class GameCompletionJob {
     @Transactional
     public void completePlayedGames() {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        List<Game> played = gameRepository.findByStatusAndEndsAtBefore("confirmed", now);
-        if (played.isEmpty()) {
+        List<UUID> completed = gameRepository.completeEndedConfirmedGames(now);
+        if (completed.isEmpty()) {
             return;
         }
-        played.forEach(game -> game.setStatus("completed"));
-        gameRepository.saveAll(played);
-        for (Game game : played) {
+        for (Game game : gameRepository.findAllById(completed)) {
             auditService.record(AuditEntry.system(AuditAction.GAME_COMPLETED)
                     .entity(AuditEntityType.GAME, game.getId(), AuditLabels.game(game))
-                    .change("status", "confirmed", game.getStatus()));
+                    .change("status", "confirmed", "completed"));
         }
-        log.info("Completed {} played game(s)", played.size());
+        log.info("Completed {} played game(s)", completed.size());
     }
 }
