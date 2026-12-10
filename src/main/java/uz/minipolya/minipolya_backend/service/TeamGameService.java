@@ -86,6 +86,14 @@ public class TeamGameService {
     static final String TOO_LATE_TO_JOIN =
             "O'yin boshlanishiga 3 soatdan kam qoldi, qo'shilib bo'lmaydi";
 
+    /**
+     * Creating a team game (or quoting one) once its opponent deadline has passed: no
+     * opponent could join it any more, so the timeout job would end it within the minute
+     * after holding the team's money for nothing.
+     */
+    public static final String TOO_LATE_TO_CREATE =
+            "O'yin boshlanishiga 3 soatdan kam qoldi, raqib qidirib bo'lmaydi";
+
     /** Date filters are Tashkent days; games are stored in UTC. */
     private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
 
@@ -158,6 +166,7 @@ public class TeamGameService {
         if (cardId == null) {
             throw new BadRequestException("cardId is required to create a team game");
         }
+        requireOpponentTimeLeft(game.getStartsAt(), OffsetDateTime.now(ZoneOffset.UTC));
         SavedCard card = savedCardService.requireOwnedCard(leader.getId(), cardId);
         // The caller (GameService.createGame) has the team's row locked.
         requireTeamFree(teamA, game.getStartsAt(), game.getEndsAt(), leader.getLanguage());
@@ -1202,7 +1211,22 @@ public class TeamGameService {
 
     /** The last moment a new opponent can still arrive in time to play. */
     public OffsetDateTime opponentDeadline(Game game) {
-        return game.getStartsAt().minusHours(appProperties.getGame().getOpponentDeadlineHours());
+        return opponentDeadline(game.getStartsAt());
+    }
+
+    /** The opponent deadline of a team game that would start at {@code startsAt}. */
+    public OffsetDateTime opponentDeadline(OffsetDateTime startsAt) {
+        return startsAt.minusHours(appProperties.getGame().getOpponentDeadlineHours());
+    }
+
+    /**
+     * Refuses a new team game at {@code startsAt} once its opponent deadline has passed
+     * ({@link #TOO_LATE_TO_CREATE}), the same moment joining one is refused.
+     */
+    public void requireOpponentTimeLeft(OffsetDateTime startsAt, OffsetDateTime now) {
+        if (now.isAfter(opponentDeadline(startsAt))) {
+            throw new BadRequestException(TOO_LATE_TO_CREATE);
+        }
     }
 
     /** Slack past the 3-hour point, so the timeout job can release the hold before it lapses. */

@@ -394,7 +394,8 @@ public class GameService {
     /**
      * T7: {@code GET /api/stadiums/{id}/team-game-quote?startsAt=} — what the creating team may
      * pay for a team game at this hour (side A). The hour must be bookable as a game would be:
-     * on the hour, inside opening hours, no closure, free, in the future — else 400; an unknown
+     * on the hour, inside opening hours, no closure, free, before its opponent deadline
+     * ({@link TeamGameService#TOO_LATE_TO_CREATE}) — else 400; an unknown
      * or unavailable stadium 404.
      */
     @Transactional(readOnly = true)
@@ -409,6 +410,7 @@ public class GameService {
         if (!startsAt.isAfter(OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
             throw new BadRequestException("startsAt must be in the future");
         }
+        teamGameService.requireOpponentTimeLeft(startsAt, OffsetDateTime.now(java.time.ZoneOffset.UTC));
         bookingWindowValidator.validate(stadium, startsAt);
         if (bookingRepository.existsActiveOverlap(stadium.getId(), startsAt, startsAt.plusHours(Booking.HOURS))) {
             throw new BadRequestException("That time slot is already booked");
