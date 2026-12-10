@@ -19,3 +19,17 @@
   the date and the hours each on their own line, then the payment (paid, still to pay, total,
   how to pay the rest; or, on a late cancellation, why nothing comes back). New keys
   `notice.confirmed.*` and `notice.cancelled.*` in `telegram/bot_{uz,ru,en}.properties`.
+
+## Follow-ups (`8395179`, `e51a6f5`, `d328ebc`)
+
+- **`TeamDetailResponse.gamesPlayed`** now counts `completed` games as well as `confirmed`
+  ones whose hour has started. `GameCompletionJob` marks played games `completed`, and the
+  old count dropped them, so a team's figure fell back to zero. No field changed.
+- **`GameCompletionJob`** completes games with one conditional update (`status =
+  'confirmed'` only), so a game cancelled at the same moment stays cancelled. No field
+  changed.
+- **Bot, "Bron bekor qilindi":** a cancellation inside the free window whose refund has not
+  come back yet (refused by the provider and sent for review, or still settling) no longer
+  gets the late-cancellation text. It gets `notice.cancelled.refund_pending` (uz/ru/en):
+  the refund is due but not confirmed. Nothing changed in the API.
+
