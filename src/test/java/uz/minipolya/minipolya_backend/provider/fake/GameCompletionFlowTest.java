@@ -15,7 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * {@link GameCompletionJob} against the real database: a played game becomes
- * {@code completed}; a game cancelled in the meantime is left as it is.
+ * {@code completed} and still counts in the team's "games played"; a game cancelled in the
+ * meantime is left as it is.
  */
 @DatabaseTest
 class GameCompletionFlowTest extends FakeProviderFlowSupport {
@@ -51,7 +52,7 @@ class GameCompletionFlowTest extends FakeProviderFlowSupport {
     }
 
     @Test
-    void aPlayedGameBecomesCompleted() throws Exception {
+    void aCompletedGameStillCountsAsPlayed() throws Exception {
         User leaderA = data.user("Played A");
         UUID[] game = confirmedGame(leaderA, data.user("Played B"), 18);
         UUID gameId = game[0];
@@ -64,6 +65,7 @@ class GameCompletionFlowTest extends FakeProviderFlowSupport {
         gameCompletionJob.completePlayedGames();
 
         assertThat(statusInDb(gameId)).isEqualTo("completed");
+        expectGamesPlayed(leaderA, teamA, 1);
     }
 
     @Test

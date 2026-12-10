@@ -123,14 +123,14 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
                               @Param("level") TeamLevel level);
 
     /**
-     * How many team games this team has actually played: confirmed games whose hour has
-     * started. Nothing sets {@code games.status = 'completed'} yet, so "played" is
-     * "confirmed and in the past" — the only honest count the data supports.
+     * How many team games this team has actually played: games whose hour has started and
+     * that went ahead — {@code confirmed}, or {@code completed} once
+     * {@code GameCompletionJob} has closed them after their hour. Cancelled games never count.
      */
     @Query("""
             SELECT COUNT(g) FROM Game g
             WHERE g.type = 'team_vs_team'
-              AND g.status = 'confirmed'
+              AND g.status IN ('confirmed', 'completed')
               AND g.startsAt < :now
               AND EXISTS (
                   SELECT 1 FROM GameTeam t
