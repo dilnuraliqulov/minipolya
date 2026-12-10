@@ -178,7 +178,7 @@ public class TelegramBotFlow {
 
     /**
      * The /start keyboard: "open MiniPolya" on its own row, then "add a stadium" (the Mini App
-     * opened on its add-stadium wizard) and "help" (a chat with SUPPORT_USERNAME). A button
+     * opened on its add-stadium wizard). Help is the /help command, not a button. A button
      * whose target is not configured is left out; no buttons at all gives null.
      */
     Map<String, Object> startButtons(String language, String startParam) {
@@ -191,10 +191,6 @@ public class TelegramBotFlow {
         String addStadium = miniAppUrl(ADD_STADIUM_PARAM);
         if (addStadium != null) {
             second.add(TelegramKeyboards.webAppButton(texts.get(language, "button.add_stadium"), addStadium));
-        }
-        String support = supportUsername();
-        if (support != null) {
-            second.add(TelegramKeyboards.urlButton(texts.get(language, "button.help"), "https://t.me/" + support));
         }
         if (!second.isEmpty()) {
             rows.add(second);

@@ -61,7 +61,7 @@ class BotStartTest {
     }
 
     @Test
-    void theBannerHasOpenThenAddStadiumAndHelpButtons() {
+    void theBannerHasOpenThenAddStadiumAndNoHelpButtonEvenWithASupportUsername() {
         bot.properties.getBot().setSupportUsername("@minipolya_admin");
 
         flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
@@ -70,15 +70,7 @@ class BotStartTest {
                 List.of(java.util.Map.of("text", "⚽ MiniPolya'ni ochish",
                         "web_app", java.util.Map.of("url", BotFixture.MINIAPP))),
                 List.of(java.util.Map.of("text", "🏟 Maydon qoʻshish",
-                                "web_app", java.util.Map.of("url", BotFixture.MINIAPP + "?startapp=add_stadium")),
-                        java.util.Map.of("text", "📞 Yordam", "url", "https://t.me/minipolya_admin")))));
-    }
-
-    @Test
-    void withoutASupportUsernameThereIsNoHelpButton() {
-        flow.onMessage(BotFixture.message(TG, "Ali", "/start"));
-
-        assertThat(bot.last().markup().toString()).contains("🏟 Maydon qoʻshish").doesNotContain("📞 Yordam");
+                        "web_app", java.util.Map.of("url", BotFixture.MINIAPP + "?startapp=add_stadium"))))));
     }
 
     @Test

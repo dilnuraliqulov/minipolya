@@ -49,7 +49,7 @@ connection is taken while row locks are held.
 default true): `setMyDescription` (the text before Start), `setMyShortDescription` and
 `setMyCommands` (`/start`, `/help`, `/language`) for **uz with no `language_code`** (the
 default for everyone) and for `ru` and `en`, plus the default `setChatMenuButton`
-(`web_app`, text "MiniPolya", `MINIAPP_URL`). Each value is **read first** (`getMy…`,
+(`web_app`, text "Stadionlar", `MINIAPP_URL`). Each value is **read first** (`getMy…`,
 `getChatMenuButton`) and set only when it differs, so a restart changes nothing at
 Telegram. A failure is logged and never stops the application.
 
