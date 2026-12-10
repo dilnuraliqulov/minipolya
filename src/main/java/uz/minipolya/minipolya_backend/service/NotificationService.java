@@ -148,9 +148,9 @@ public class NotificationService {
                 booking.getId(), bookingNotices.reminder(booking, booker));
     }
 
-    public void bookingCancelledByUser(Booking booking, long refund, long paidBefore) {
+    public void bookingCancelledByUser(Booking booking, boolean inTime, long refund, long paidBefore) {
         notifyBooker(booking, Notification.Type.BOOKING_CANCELLED,
-                bookingNotices.cancelledByUser(booking, refund, paidBefore));
+                bookingNotices.cancelledByUser(booking, inTime, refund, paidBefore));
     }
 
     public void bookingCancelledByOwner(Booking booking, long refund) {

@@ -135,11 +135,14 @@ public class BookingNotices {
     }
 
     /**
-     * The player cancelled. {@code refund} is what was actually given back (0 past the
-     * deadline); {@code paidBefore} is what they had paid, to tell "nothing to give back" from
-     * "too late for a refund".
+     * The player cancelled. {@code inTime}: inside the free-cancellation window (the policy's
+     * answer, never inferred from the amount); {@code refund} is what was actually given back;
+     * {@code paidBefore} is what they had paid. Only a late cancellation is told the money is
+     * kept — in time with nothing given back yet (the refund still being settled, or refused
+     * by the provider and sent for review) says the refund is due but not confirmed.
      */
-    public Function<String, Notice> cancelledByUser(Booking booking, long refund, long paidBefore) {
+    public Function<String, Notice> cancelledByUser(Booking booking, boolean inTime, long refund,
+                                                    long paidBefore) {
         Facts f = facts(booking);
         String hours = Integer.toString(booking.getStadium().getCancellationHours());
         return lang -> {
@@ -151,6 +154,8 @@ public class BookingNotices {
             }
             if (refund > 0) {
                 body.append(texts.get(lang, "notice.cancelled.refund", "amount", money(lang, refund)));
+            } else if (paidBefore > 0 && inTime) {
+                body.append(texts.get(lang, "notice.cancelled.refund_pending"));
             } else if (paidBefore > 0) {
                 body.append(texts.get(lang, "notice.cancelled.no_refund",
                                 "hours", hours, "amount", money(lang, paidBefore)))
