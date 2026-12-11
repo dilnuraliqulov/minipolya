@@ -35,4 +35,10 @@ public class UpdateUserRequest {
      * PHONE_NOT_EDITABLE — the phone comes only from the user's own Telegram contact.
      */
     private String phone;
+
+    /**
+     * One of the Mini App's profile pictures ({@code ProfileAvatars}, e.g. "ball"); an empty
+     * string clears it, back to the Telegram photo. Any other value is 400.
+     */
+    private String avatar;
 }

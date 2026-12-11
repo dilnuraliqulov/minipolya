@@ -129,7 +129,7 @@ class TeamGameCreateTest {
                 Payment.builder().id(UUID.randomUUID()).status(Payment.Status.HELD)
                         .providerTxnId("txn-hold-a").gameTeam(inv.getArgument(0)).build());
 
-        TeamGameService teamGameService = new TeamGameService(gameRepository, gameTeamRepository,
+        teamGameService = new TeamGameService(gameRepository, gameTeamRepository,
                 participantRepository, bookingRepository, paymentService, savedCardService,
                 platformSettingsService, notificationService, auditService,
                 new uz.minipolya.minipolya_backend.util.CancellationPolicy(), new AppProperties(),
@@ -140,6 +140,35 @@ class TeamGameCreateTest {
                 new AppProperties(), paymentService, notificationService, auditService,
                 new BookingWindowValidator(closureService), platformSettingsService, teamGameService,
                 savedCardService, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class));
+    }
+
+    private TeamGameService teamGameService;
+
+    @Test
+    void aTeamGameCannotBeCreatedOnceItsOpponentDeadlineHasPassed() {
+        OffsetDateTime start = startAt(17, 3);
+
+        // 15:09 for a 17:00 game: the 3-hour point (14:00) is behind us.
+        assertThatThrownBy(() -> teamGameService.requireOpponentTimeLeft(start, start.minusMinutes(111)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage(TeamGameService.TOO_LATE_TO_CREATE);
+        // Exactly at 14:00 it is still allowed, as joining is; 13:00 of course too.
+        teamGameService.requireOpponentTimeLeft(start, start.minusHours(3));
+        teamGameService.requireOpponentTimeLeft(start, start.minusHours(4));
+    }
+
+    @Test
+    void creatingAGameInsideTheLastThreeHoursHoldsNothing() {
+        OffsetDateTime soon = OffsetDateTime.now(java.time.ZoneOffset.UTC).plusHours(2)
+                .withMinute(0).withSecond(0).withNano(0);
+        Game game = Game.builder().id(UUID.randomUUID()).stadium(stadium).type("team_vs_team")
+                .startsAt(soon).endsAt(soon.plusHours(1)).totalPrice(PRICE).build();
+
+        assertThatThrownBy(() -> teamGameService.createWaitingGame(game, teamA, leaderA, CARD_ID))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage(TeamGameService.TOO_LATE_TO_CREATE);
+        verify(paymentService, never()).holdForTeamGame(any(), any(), anyInt());
+        verify(gameTeamRepository, never()).saveAndFlush(any());
     }
 
     private CreateGameRequest request(UUID cardId) {

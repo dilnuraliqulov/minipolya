@@ -67,24 +67,36 @@ public class BookingNotices {
         }
     }
 
-    /** "Bron tasdiqlandi!": the stadium's photo, when, paid and left, the free-cancellation deadline. */
+    /**
+     * "Broningiz muvaffaqiyatli tasdiqlandi!": the stadium's photo, the stadium and its district,
+     * the day and the hours on their own lines, then the payment (paid, left, total) and the
+     * free-cancellation deadline.
+     */
     public Function<String, Notice> confirmed(Booking booking) {
         Facts f = facts(booking);
+        long total = cardPricing.playerPrice(booking);
         long remaining = BookingResponseFactory.remainingAmount(booking, cardPricing);
-        long paid = Math.max(0, cardPricing.playerPrice(booking) - remaining);
+        long paid = Math.max(0, total - remaining);
         OffsetDateTime deadline = cancellationPolicy.deadline(booking);
         boolean deadlineAhead = deadline.isAfter(OffsetDateTime.now(ZoneOffset.UTC));
         Path photo = firstPhoto(booking.getStadium());
         return lang -> {
             StringBuilder body = new StringBuilder();
             body.append(texts.get(lang, "notice.confirmed.title")).append("\n\n");
-            appendPlace(body, lang, f);
-            body.append('\n');
-            if (paid > 0) {
-                body.append(texts.get(lang, "notice.paid", "amount", money(lang, paid))).append('\n');
-            }
-            if (remaining > 0) {
-                body.append(texts.get(lang, "notice.remaining", "amount", money(lang, remaining))).append('\n');
+            appendPlaceLines(body, lang, f);
+            if (total > 0) {
+                body.append('\n').append(texts.get(lang, "notice.confirmed.payment")).append('\n');
+                if (paid > 0) {
+                    body.append(texts.get(lang, "notice.confirmed.paid", "amount", money(lang, paid))).append('\n');
+                }
+                if (remaining > 0) {
+                    body.append(texts.get(lang, "notice.confirmed.remaining", "amount", money(lang, remaining)))
+                            .append('\n');
+                }
+                body.append(texts.get(lang, "notice.confirmed.total", "amount", money(lang, total))).append('\n');
+                if (remaining > 0) {
+                    body.append('\n').append(texts.get(lang, "notice.confirmed.rest_hint")).append('\n');
+                }
             }
             if (deadlineAhead) {
                 body.append('\n').append(texts.get(lang, "notice.free_cancel_until",
@@ -123,20 +135,31 @@ public class BookingNotices {
     }
 
     /**
-     * The player cancelled. {@code refund} is what was actually given back (0 past the
-     * deadline); {@code paidBefore} is what they had paid, to tell "nothing to give back" from
-     * "too late for a refund".
+     * The player cancelled. {@code inTime}: inside the free-cancellation window (the policy's
+     * answer, never inferred from the amount); {@code refund} is what was actually given back;
+     * {@code paidBefore} is what they had paid. Only a late cancellation is told the money is
+     * kept — in time with nothing given back yet (the refund still being settled, or refused
+     * by the provider and sent for review) says the refund is due but not confirmed.
      */
-    public Function<String, Notice> cancelledByUser(Booking booking, long refund, long paidBefore) {
+    public Function<String, Notice> cancelledByUser(Booking booking, boolean inTime, long refund,
+                                                    long paidBefore) {
         Facts f = facts(booking);
+        String hours = Integer.toString(booking.getStadium().getCancellationHours());
         return lang -> {
             StringBuilder body = new StringBuilder();
             body.append(texts.get(lang, "notice.cancelled.title")).append("\n\n");
-            appendPlace(body, lang, f);
+            appendPlaceLines(body, lang, f);
+            if (refund > 0 || paidBefore > 0) {
+                body.append('\n').append(texts.get(lang, "notice.cancelled.payment")).append("\n\n");
+            }
             if (refund > 0) {
-                body.append('\n').append(texts.get(lang, "notice.refund", "amount", money(lang, refund)));
+                body.append(texts.get(lang, "notice.cancelled.refund", "amount", money(lang, refund)));
+            } else if (paidBefore > 0 && inTime) {
+                body.append(texts.get(lang, "notice.cancelled.refund_pending"));
             } else if (paidBefore > 0) {
-                body.append('\n').append(texts.get(lang, "notice.no_refund"));
+                body.append(texts.get(lang, "notice.cancelled.no_refund",
+                                "hours", hours, "amount", money(lang, paidBefore)))
+                        .append("\n\n").append(texts.get(lang, "notice.cancelled.rule"));
             }
             return new Notice(texts.get(lang, "notice.cancelled.name"), body.toString().trim(),
                     buttons(row(openButton(lang, "notice.button.other_time", "stadium_" + f.stadiumId))), null);
@@ -320,6 +343,21 @@ public class BookingNotices {
                 .append('\n');
     }
 
+    /**
+     * The longer layout of the confirmation and the cancellation: the stadium, its district on
+     * its own line, then the date and the hours on lines of their own, and a blank line.
+     */
+    private void appendPlaceLines(StringBuilder body, String lang, Facts f) {
+        body.append("🏟 <b>").append(f.stadiumHtml).append("</b>\n");
+        if (f.districtHtml != null) {
+            body.append(texts.get(lang, "notice.confirmed.district", "district", f.districtHtml)).append('\n');
+        }
+        body.append('\n')
+                .append(dateParts(lang, "notice.confirmed.date", f.startsAt.toLocalDate())).append('\n')
+                .append(texts.get(lang, "notice.confirmed.time", "time", f.startTime + "–" + f.endTime))
+                .append('\n');
+    }
+
     private record Facts(UUID id, UUID stadiumId, String stadiumHtml, String districtHtml,
                          ZonedDateTime startsAt, String startTime, String endTime,
                          Double latitude, Double longitude) {
@@ -375,10 +413,20 @@ public class BookingNotices {
 
     /** "Payshanba, 4-dekabr" in the user's language (names from the bundle; Monday first). */
     String date(String lang, LocalDate date) {
+        return dateParts(lang, "notice.date", date);
+    }
+
+    /**
+     * {@code key}'s pattern filled with the names of {@code date}: {weekday}, {weekday_lower}
+     * (for a weekday that follows the date), {day} and {month}.
+     */
+    private String dateParts(String lang, String key, LocalDate date) {
         String[] weekdays = texts.get(lang, "notice.weekdays").split(",");
         String[] months = texts.get(lang, "notice.months").split(",");
-        return texts.get(lang, "notice.date",
-                "weekday", weekdays[date.getDayOfWeek().getValue() - 1].trim(),
+        String weekday = weekdays[date.getDayOfWeek().getValue() - 1].trim();
+        return texts.get(lang, key,
+                "weekday", weekday,
+                "weekday_lower", weekday.toLowerCase(java.util.Locale.ROOT),
                 "day", Integer.toString(date.getDayOfMonth()),
                 "month", months[date.getMonthValue() - 1].trim());
     }

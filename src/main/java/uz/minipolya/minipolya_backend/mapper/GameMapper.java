@@ -18,6 +18,9 @@ import uz.minipolya.minipolya_backend.entity.Game;
 public interface GameMapper {
 
     @Mapping(source = "stadium.name", target = "stadiumName")
+    @Mapping(source = "stadium.district", target = "stadiumDistrict")
+    @Mapping(source = "stadium.format", target = "stadiumFormat")
+    @Mapping(target = "stadiumCoverPhotoUrl", ignore = true)
     @Mapping(source = "creator.name", target = "creatorName")
     @Mapping(target = "currentPlayers", ignore = true)
     GameResponse toResponse(Game game);

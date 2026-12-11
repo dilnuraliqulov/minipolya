@@ -60,12 +60,16 @@ class BookingNoticesTest {
 
         assertThat(uz.title()).isEqualTo("Bron tasdiqlandi");
         assertThat(uz.html())
-                .startsWith("✅ <b>Bron tasdiqlandi!</b>")
-                .contains("🏟 <b>Arena &lt;Sport&gt; &amp; Co</b> · Yunusobod")
-                .contains("📅 Payshanba, 5-dekabr · 20:00–21:00")
-                .contains("💳 Toʻlandi:")
-                .contains("💵 Qolgan toʻlov:")
-                .contains("Oʻyin kuni maydonda naqd bering yoki hoziroq ilovada toʻlang.")
+                .startsWith("✅ <b>Broningiz muvaffaqiyatli tasdiqlandi!</b>\n\n"
+                        + "🏟 <b>Arena &lt;Sport&gt; &amp; Co</b>\n"
+                        + "📍 Yunusobod\n\n"
+                        + "📅 5-dekabr, payshanba\n"
+                        + "🕔 20:00–21:00\n\n"
+                        + "💳 <b>Toʻlov maʼlumotlari</b>\n"
+                        + "• Toʻlangan: <b>50 000 soʻm</b>\n"
+                        + "• Qolgan toʻlov: <b>105 000 soʻm</b>\n"
+                        + "• Jami: 155 000 soʻm\n\n"
+                        + "Qolgan summani maydonga kelganingizda naqd yoki hoziroq ilovada toʻlashingiz mumkin.\n\n")
                 .contains("gacha bepul bekor qilishingiz mumkin");
         assertThat(uz.replyMarkup().toString())
                 .contains("https://app.test?startapp=booking_" + BOOKING_ID)
@@ -73,8 +77,24 @@ class BookingNoticesTest {
                 .contains("💳 Qolganini toʻlash");
 
         Notice ru = notices.confirmed(booking(20)).apply("ru");
-        assertThat(ru.html()).startsWith("✅ <b>Бронь подтверждена!</b>").contains("четверг, 5 декабря");
-        assertThat(notices.confirmed(booking(20)).apply("en").html()).contains("Thursday, 5 December");
+        assertThat(ru.html()).startsWith("✅ <b>Ваша бронь подтверждена!</b>").contains("📅 5 декабря, четверг")
+                .contains("• Осталось: <b>105 000 сум</b>");
+        assertThat(notices.confirmed(booking(20)).apply("en").html()).contains("📅 Thursday, 5 December")
+                .contains("• Total: 155 000 soʻm");
+    }
+
+    @Test
+    void aConfirmationPaidInFullHasNoRestAndNoDistrictLineWithoutADistrict() {
+        Booking paid = booking(20);
+        paid.setPaidAmount(paid.getCardPrice());
+        paid.getStadium().setDistrict(null);
+
+        String html = notices.confirmed(paid).apply("uz").html();
+        assertThat(html)
+                .contains("🏟 <b>Arena &lt;Sport&gt; &amp; Co</b>\n\n📅")
+                .contains("• Toʻlangan: <b>155 000 soʻm</b>\n• Jami: 155 000 soʻm")
+                .doesNotContain("📍")
+                .doesNotContain("Qolgan");
     }
 
     @Test
@@ -101,14 +121,38 @@ class BookingNoticesTest {
 
     @Test
     void aCancellationSaysWhatComesBack() {
-        assertThat(notices.cancelledByUser(booking(20), 5_000_000L, 5_000_000L).apply("uz").html())
-                .contains("💸 <b>50 000 soʻm</b> kartangizga qaytariladi");
-        assertThat(notices.cancelledByUser(booking(20), 0L, 5_000_000L).apply("uz").html())
-                .contains("toʻlov qaytarilmaydi");
-        assertThat(notices.cancelledByUser(booking(20), 0L, 0L).apply("uz").html())
+        assertThat(notices.cancelledByUser(booking(20), true, 5_000_000L, 5_000_000L).apply("uz").html())
+                .contains("💳 <b>Toʻlov boʻyicha maʼlumot</b>\n\n<b>50 000 soʻm</b> kartangizga qaytariladi.");
+        assertThat(notices.cancelledByUser(booking(20), false, 0L, 5_000_000L).apply("uz").html())
+                .isEqualTo("❌ <b>Bron bekor qilindi</b>\n\n"
+                        + "🏟 <b>Arena &lt;Sport&gt; &amp; Co</b>\n"
+                        + "📍 Yunusobod\n\n"
+                        + "📅 5-dekabr, payshanba\n"
+                        + "🕔 20:00–21:00\n\n"
+                        + "💳 <b>Toʻlov boʻyicha maʼlumot</b>\n\n"
+                        + "Bron oʻyin boshlanishiga 24 soatdan kam vaqt qolganda bekor qilingani sababli, "
+                        + "amalga oshirilgan 50 000 soʻmlik toʻlov qaytarilmaydi.\n\n"
+                        + "Ushbu qoida barcha bronlar uchun bir xil tartibda amal qiladi.");
+        assertThat(notices.cancelledByUser(booking(20), true, 0L, 0L).apply("uz").html())
                 .doesNotContain("qaytari");
-        assertThat(notices.cancelledByUser(booking(20), 0L, 0L).apply("uz").replyMarkup().toString())
+        assertThat(notices.cancelledByUser(booking(20), true, 0L, 0L).apply("uz").replyMarkup().toString())
                 .contains("startapp=stadium_" + STADIUM_ID);
+    }
+
+    @Test
+    void aCancellationInTimeWithTheRefundNotYetThroughIsNeverToldTheMoneyIsKept() {
+        // In time, but the provider has not given the money back yet (refused, or still
+        // settling): the refund is due, so the late-cancellation text must not appear.
+        String html = notices.cancelledByUser(booking(20), true, 0L, 5_000_000L).apply("uz").html();
+        assertThat(html)
+                .contains("💳 <b>Toʻlov boʻyicha maʼlumot</b>\n\n"
+                        + "Bron oʻz vaqtida bekor qilingani uchun toʻlovingiz toʻliq qaytariladi.")
+                .doesNotContain("qaytarilmaydi")
+                .doesNotContain("soatdan kam");
+        assertThat(notices.cancelledByUser(booking(20), true, 0L, 5_000_000L).apply("ru").html())
+                .contains("Бронь отменена вовремя");
+        assertThat(notices.cancelledByUser(booking(20), true, 0L, 5_000_000L).apply("en").html())
+                .contains("cancelled in time");
     }
 
     @Test

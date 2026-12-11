@@ -230,6 +230,11 @@ public class AvailabilityService {
             } else {
                 slot.minimumUnavailableReason(quote.minimumUnavailableReason());
             }
+            OffsetDateTime opponentDeadline =
+                    slotStartUtc.minusHours(appProperties.getGame().getOpponentDeadlineHours());
+            if (OffsetDateTime.now(clock).isAfter(opponentDeadline)) {
+                slot.teamGameTooLate(Boolean.TRUE);
+            }
             if (promo.isPresent()) {
                 slot.originalPrice(base)
                         .discountPercent(promo.get().getDiscountPercent())

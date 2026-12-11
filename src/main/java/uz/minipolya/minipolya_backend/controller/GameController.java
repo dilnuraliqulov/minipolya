@@ -83,12 +83,14 @@ public class GameController {
                 Function.identity()));
     }
 
+    /** {@code when=upcoming} (soonest first) or {@code past} (newest first); absent = all, latest first. */
     @GetMapping("/api/games/my")
     public ApiResponse<PageResponse<GameResponse>> myGames(@AuthenticationPrincipal UUID userId,
+                                                           @RequestParam(required = false) String when,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageable = Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"));
-        return ApiResponse.ok(PageResponse.from(gameService.getMyGames(userId, pageable), Function.identity()));
+        return ApiResponse.ok(PageResponse.from(gameService.getMyGames(userId, when, page, size),
+                Function.identity()));
     }
 
     @PostMapping("/api/games/{id}/join")

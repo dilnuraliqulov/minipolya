@@ -86,6 +86,12 @@ public class AvailabilityResponse {
          * {@code minimum_not_below_full}. Absent when the minimum is offered.
          */
         private String minimumUnavailableReason;
+        /**
+         * True on a free slot whose opponent deadline ({@code app.game.opponent-deadline-hours}
+         * before it starts) has passed: it can still be booked, but a team game looking for an
+         * opponent can no longer be created on it. Absent otherwise.
+         */
+        private Boolean teamGameTooLate;
         private boolean hasWaitingGame;
         private UUID waitingGameId;
         private String waitingGameType;

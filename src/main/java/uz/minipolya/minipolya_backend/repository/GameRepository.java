@@ -29,6 +29,19 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
     List<Game> findByStatusAndStartsAtBefore(String status, OffsetDateTime time);
 
     /**
+     * GameCompletionJob: every {@code confirmed} game whose hour ended before {@code now}
+     * becomes {@code completed}, in one conditional statement, and the ids it changed come
+     * back. A game cancelled meanwhile is no longer {@code confirmed}, so it is left alone —
+     * the job never writes a stale copy of a row over a cancellation.
+     */
+    @Query(value = """
+            UPDATE games SET status = 'completed', updated_at = :now
+            WHERE status = 'confirmed' AND ends_at < :now
+            RETURNING id
+            """, nativeQuery = true)
+    List<UUID> completeEndedConfirmedGames(@Param("now") OffsetDateTime now);
+
+    /**
      * Team games that have run out of time to find an opponent. Their cutoff is
      * the 3-hour point, not kick-off: a team arriving later could not get there.
      */
@@ -110,14 +123,14 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
                               @Param("level") TeamLevel level);
 
     /**
-     * How many team games this team has actually played: confirmed games whose hour has
-     * started. Nothing sets {@code games.status = 'completed'} yet, so "played" is
-     * "confirmed and in the past" — the only honest count the data supports.
+     * How many team games this team has actually played: games whose hour has started and
+     * that went ahead — {@code confirmed}, or {@code completed} once
+     * {@code GameCompletionJob} has closed them after their hour. Cancelled games never count.
      */
     @Query("""
             SELECT COUNT(g) FROM Game g
             WHERE g.type = 'team_vs_team'
-              AND g.status = 'confirmed'
+              AND g.status IN ('confirmed', 'completed')
               AND g.startsAt < :now
               AND EXISTS (
                   SELECT 1 FROM GameTeam t
@@ -162,4 +175,25 @@ public interface GameRepository extends JpaRepository<Game, UUID>, JpaSpecificat
                OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId)
             """)
     Page<Game> findMyGames(@Param("userId") UUID userId, Pageable pageable);
+
+    /** {@code when=upcoming}: the user's games starting at or after {@code now} and still to be played. */
+    @Query("""
+            SELECT g FROM Game g
+            WHERE (g.creator.id = :userId
+                   OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId))
+              AND g.startsAt >= :now
+              AND g.status <> 'completed' AND g.status NOT LIKE 'cancelled%'
+            """)
+    Page<Game> findMyUpcomingGames(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                                   Pageable pageable);
+
+    /** {@code when=past}: the user's games that started already, or ended (completed or cancelled). */
+    @Query("""
+            SELECT g FROM Game g
+            WHERE (g.creator.id = :userId
+                   OR g.id IN (SELECT p.game.id FROM GameParticipant p WHERE p.user.id = :userId))
+              AND (g.startsAt < :now OR g.status = 'completed' OR g.status LIKE 'cancelled%')
+            """)
+    Page<Game> findMyPastGames(@Param("userId") UUID userId, @Param("now") OffsetDateTime now,
+                               Pageable pageable);
 }

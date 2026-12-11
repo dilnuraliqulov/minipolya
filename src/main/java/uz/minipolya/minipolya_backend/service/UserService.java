@@ -17,6 +17,7 @@ import uz.minipolya.minipolya_backend.exception.PhoneTakenException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
 import uz.minipolya.minipolya_backend.mapper.UserMapper;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
+import uz.minipolya.minipolya_backend.util.ProfileAvatars;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -60,6 +61,7 @@ public class UserService {
         boolean clearLastName = request.getLastName() != null && request.getLastName().isBlank();
         String lastName = clearLastName ? null : namePart("lastName", request.getLastName());
         String phone = phone(request.getPhone());
+        String avatar = avatar(request.getAvatar());
 
         User user = findOrThrow(userId);
         if (phone != null && !phone.equals(user.getPhone())) {
@@ -69,12 +71,17 @@ public class UserService {
         String firstBefore = user.getFirstName();
         String lastBefore = user.getLastName();
         String languageBefore = user.getLanguage();
+        String avatarBefore = user.getAvatar();
 
         userMapper.updateUserFromRequest(request, user);
         if (request.getLanguage() != null) {
             // An explicit choice, even of the language already saved: from now on the bot's
             // /start speaks it rather than the Telegram app's language.
             user.setLanguageChosenAt(OffsetDateTime.now(clock));
+        }
+        if (avatar != null) {
+            // "" clears the pick: the Telegram photo (or the initials) shows again.
+            user.setAvatar(avatar.isEmpty() ? null : avatar);
         }
         if (firstName != null) {
             user.setFirstName(firstName);
@@ -94,7 +101,8 @@ public class UserService {
                 .change("firstName", firstBefore, saved.getFirstName())
                 .change("lastName", lastBefore, saved.getLastName())
                 .change("name", nameBefore, saved.getName())
-                .change("language", languageBefore, saved.getLanguage());
+                .change("language", languageBefore, saved.getLanguage())
+                .change("avatar", avatarBefore, saved.getAvatar());
         if (!audit.getChanges().isEmpty()) {
             auditService.record(audit);
         }
@@ -173,6 +181,17 @@ public class UserService {
             throw new BadRequestException(field + " must be between 1 and " + NAME_PART_MAX + " characters");
         }
         return trimmed;
+    }
+
+    /** null = unchanged, "" = clear, otherwise one of {@link ProfileAvatars#IDS}. */
+    private static String avatar(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        if (!ProfileAvatars.isKnown(value)) {
+            throw new BadRequestException("avatar must be one of the Mini App's profile pictures");
+        }
+        return value;
     }
 
     private static String phone(String value) {

@@ -93,6 +93,20 @@ public class User {
     @Column(length = 64)
     private String username;
 
+    /**
+     * The Telegram profile photo's link (https://t.me/... only), from the signed initData of the
+     * Mini App sign-in. Never typed by the user; null until Telegram sends one.
+     */
+    @Column(name = "photo_url", length = 512)
+    private String photoUrl;
+
+    /**
+     * The profile picture the user picked from the Mini App's fixed set ({@link
+     * uz.minipolya.minipolya_backend.util.ProfileAvatars}); null when none was picked.
+     */
+    @Column(name = "avatar", length = 32)
+    private String avatar;
+
     /** BCrypt hash, never the password itself. Admin password sign-in only. */
     @Column(name = "password_hash", length = 100)
     private String passwordHash;

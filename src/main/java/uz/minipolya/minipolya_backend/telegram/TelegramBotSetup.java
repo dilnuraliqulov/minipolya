@@ -26,7 +26,8 @@ import java.util.Map;
 @Component
 public class TelegramBotSetup {
 
-    static final String MENU_BUTTON_TEXT = "MiniPolya";
+    /** The chat's menu button, beside the message field (one text for every language). */
+    static final String MENU_BUTTON_TEXT = "Stadionlar";
 
     private final TelegramApi api;
     private final BotTexts texts;

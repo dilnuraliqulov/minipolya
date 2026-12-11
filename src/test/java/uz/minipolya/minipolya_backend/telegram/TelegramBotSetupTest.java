@@ -57,7 +57,7 @@ class TelegramBotSetupTest {
                     Map.of("command", "language", "description", texts.get(language, "command.language"))));
         });
         when(api.call(eq("getChatMenuButton"), anyMap())).thenReturn(JSON.valueToTree(
-                Map.of("type", "web_app", "text", "MiniPolya", "web_app", Map.of("url", URL))));
+                Map.of("type", "web_app", "text", "Stadionlar", "web_app", Map.of("url", URL))));
     }
 
     @Test
@@ -81,7 +81,7 @@ class TelegramBotSetupTest {
 
         verify(api).call("setMyDescription", Map.of("language_code", "ru", "description", texts.get("ru", "description")));
         verify(api).call("setChatMenuButton", Map.of("menu_button",
-                Map.of("type", "web_app", "text", "MiniPolya", "web_app", Map.of("url", URL))));
+                Map.of("type", "web_app", "text", "Stadionlar", "web_app", Map.of("url", URL))));
         verify(api, never()).call(eq("setMyShortDescription"), any());
         verify(api, never()).call(eq("setMyCommands"), any());
     }

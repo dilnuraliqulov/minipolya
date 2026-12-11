@@ -230,6 +230,22 @@ class AvailabilityServiceTest {
     }
 
     @Test
+    void aFreeHourInsideItsOpponentDeadlineSaysATeamGameIsTooLate() {
+        stubStadium();
+        LocalDate today = LocalDate.of(2026, 10, 27);
+        // 15:09: 17:00 and 18:00 are inside their last three hours, 19:00 is not yet.
+        AvailabilityService at = newServiceWithClock(clockAt(today, LocalTime.of(15, 9)));
+
+        AvailabilityResponse response = at.getAvailability(STADIUM_ID, today);
+
+        assertThat(slotAt(response, LocalTime.of(17, 0)).getTeamGameTooLate()).isTrue();
+        assertThat(slotAt(response, LocalTime.of(18, 0)).getTeamGameTooLate()).isTrue();
+        assertThat(slotAt(response, LocalTime.of(19, 0)).getTeamGameTooLate()).isNull();
+        // A past hour is not free, so it carries no flag at all.
+        assertThat(slotAt(response, LocalTime.of(15, 0)).getTeamGameTooLate()).isNull();
+    }
+
+    @Test
     void anHourStartingExactlyNowIsAlreadyPast() {
         stubStadium();
         LocalDate today = LocalDate.of(2026, 10, 27);

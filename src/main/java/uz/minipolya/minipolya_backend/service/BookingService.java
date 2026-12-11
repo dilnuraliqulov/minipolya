@@ -561,7 +561,7 @@ public class BookingService {
                 ? paymentService.refundAllCardPayments(booking.getId(), reason)
                 : 0L;
 
-        safeNotify(() -> notificationService.bookingCancelledByUser(booking, refundAmount, paidBeforeCancel));
+        safeNotify(() -> notificationService.bookingCancelledByUser(booking, refundable, refundAmount, paidBeforeCancel));
         // The money itself is recorded by the REFUND_CREATED entries; this says whether any was due.
         auditService.record(AuditEntry.player(userId, AuditAction.BOOKING_CANCELLED_BY_USER)
                 .entity(AuditEntityType.BOOKING, booking.getId(), AuditLabels.booking(booking))

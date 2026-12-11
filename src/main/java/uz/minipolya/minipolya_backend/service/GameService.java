@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.minipolya.minipolya_backend.config.AppProperties;
@@ -43,6 +44,7 @@ import uz.minipolya.minipolya_backend.repository.GameRepository;
 import uz.minipolya.minipolya_backend.repository.StadiumRepository;
 import uz.minipolya.minipolya_backend.repository.TeamRepository;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
+import uz.minipolya.minipolya_backend.util.Pagination;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -392,7 +394,8 @@ public class GameService {
     /**
      * T7: {@code GET /api/stadiums/{id}/team-game-quote?startsAt=} — what the creating team may
      * pay for a team game at this hour (side A). The hour must be bookable as a game would be:
-     * on the hour, inside opening hours, no closure, free, in the future — else 400; an unknown
+     * on the hour, inside opening hours, no closure, free, before its opponent deadline
+     * ({@link TeamGameService#TOO_LATE_TO_CREATE}) — else 400; an unknown
      * or unavailable stadium 404.
      */
     @Transactional(readOnly = true)
@@ -407,6 +410,7 @@ public class GameService {
         if (!startsAt.isAfter(OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
             throw new BadRequestException("startsAt must be in the future");
         }
+        teamGameService.requireOpponentTimeLeft(startsAt, OffsetDateTime.now(java.time.ZoneOffset.UTC));
         bookingWindowValidator.validate(stadium, startsAt);
         if (bookingRepository.existsActiveOverlap(stadium.getId(), startsAt, startsAt.plusHours(Booking.HOURS))) {
             throw new BadRequestException("That time slot is already booked");
@@ -430,7 +434,50 @@ public class GameService {
 
     @Transactional(readOnly = true)
     public Page<GameResponse> getMyGames(UUID userId, Pageable pageable) {
-        return gameRepository.findMyGames(userId, pageable).map(this::toResponse);
+        return withCoverPhotos(gameRepository.findMyGames(userId, pageable));
+    }
+
+    /** A page of the player's games, each with its stadium's cover photo — one query for the page. */
+    private Page<GameResponse> withCoverPhotos(Page<Game> games) {
+        List<UUID> stadiumIds = games.getContent().stream()
+                .filter(g -> g.getStadium() != null)
+                .map(g -> g.getStadium().getId())
+                .distinct()
+                .toList();
+        java.util.Map<UUID, String> covers = new java.util.HashMap<>();
+        if (!stadiumIds.isEmpty()) {
+            for (Object[] row : gameRepository.findStadiumPhotoUrls(stadiumIds)) {
+                covers.putIfAbsent((UUID) row[0], (String) row[1]);
+            }
+        }
+        return games.map(game -> {
+            GameResponse dto = toResponse(game);
+            if (game.getStadium() != null) {
+                dto.setStadiumCoverPhotoUrl(covers.get(game.getStadium().getId()));
+            }
+            return dto;
+        });
+    }
+
+    /**
+     * The games the user is in, all of them (latest start first, as before), or split like
+     * the bookings (R29): {@code upcoming} — starting now or later and still to be played,
+     * soonest first; {@code past} — started already, or completed / cancelled, newest first.
+     * Anything else is 400 "Invalid when".
+     */
+    @Transactional(readOnly = true)
+    public Page<GameResponse> getMyGames(UUID userId, String when, int page, int size) {
+        if (when == null || when.isBlank()) {
+            return getMyGames(userId, Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt")));
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return switch (when) {
+            case "upcoming" -> withCoverPhotos(gameRepository.findMyUpcomingGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.ASC, "startsAt"))));
+            case "past" -> withCoverPhotos(gameRepository.findMyPastGames(userId, now,
+                    Pagination.of(page, size, Sort.by(Sort.Direction.DESC, "startsAt"))));
+            default -> throw new BadRequestException("Invalid when");
+        };
     }
 
     @Transactional
