@@ -89,6 +89,20 @@ jobs:
       # Fail, never skip, the database tests if the service above is not reachable.
       REQUIRE_TEST_DB: "true"
       TZ: UTC
+      # Maven Central answers bursts from shared runner addresses with 429 (and now and then
+      # a 5xx): retry those with backoff instead of failing. The wrapper's Maven 3.10
+      # (resolver 2) reads aether.transport.http.*, Maven 3.9 aether.connector.http.*; each
+      # ignores the other's. Same values as the Dockerfile.
+      MAVEN_ARGS: >-
+        -B -ntp
+        -Daether.transport.http.retryHandler.count=6
+        -Daether.transport.http.retryHandler.interval=10000
+        -Daether.transport.http.retryHandler.intervalMax=120000
+        -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
+        -Daether.connector.http.retryHandler.count=6
+        -Daether.connector.http.retryHandler.interval=10000
+        -Daether.connector.http.retryHandler.intervalMax=120000
+        -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504
 
     steps:
       - uses: actions/checkout@v5
@@ -97,10 +111,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+
+      # The Maven repository and the wrapper's Maven, kept between runs. Not setup-java's
+      # `cache: maven`: that restores only an exact pom.xml-hash match, so any pom change
+      # started from an empty repository and downloaded everything from Central again — the
+      # very load that gets 429s. restore-keys falls back to the newest earlier repository,
+      # so a pom change downloads only what is new. The image job restores this same cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ runner.os }}-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ runner.os }}-
 
       - name: mvn verify
-        run: ./mvnw -B -ntp verify
+        run: ./mvnw verify
 
       - name: Test reports
         if: failure()
@@ -119,10 +145,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+
+      # The Maven repository the test job keeps (read only here: that job saves it), handed
+      # to the Dockerfile's m2seed stage, so the dependency layer is filled from it rather
+      # than from Maven Central. BuildKit's own cache mount is never exported to GitHub's
+      # cache, and the layer cache misses on every pom.xml change; this covers both.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ runner.os }}-
+      - id: m2
+        run: |   # a cold cache still needs the directory; build-contexts does not expand ~
+          mkdir -p "$HOME/.m2/repository"
+          echo "repo=$HOME/.m2/repository" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
           context: .
+          build-contexts: m2seed=${{ steps.m2.outputs.repo }}
           platforms: linux/amd64
           push: false
           build-args: |
