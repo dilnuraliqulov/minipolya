@@ -57,10 +57,19 @@ Both linux/amd64 only.
 
 ### The backend image (`Dockerfile`)
 
-- **Build stage**: dependencies in their own layer (`dependency:go-offline`, with a BuildKit
-  cache mount for `~/.m2` plus a copy in the layer, because GitHub's layer cache cannot keep
-  cache mounts); `src/main` only; tests are **not** compiled (CI ran them already); the jar is
-  extracted with `-Djarmode=tools extract --layers --launcher`.
+- **Build stage**: dependencies in their own layer, and that layer holds **everything**
+  `package` needs: `dependency:go-offline` plus a throw-away one-class stub built with the
+  real pom, because `go-offline` never resolves the compiler's `annotationProcessorPaths`
+  (lombok, `lombok-mapstruct-binding`, `mapstruct-processor`). The real `package` then runs
+  **offline** (`-o`); if it ever fails as offline, fix the dependency step, never drop `-o`.
+  The layer is filled from, nearest first: the `m2seed` stage (empty locally; in CI the
+  runner's restored `~/.m2/repository`, passed as `build-contexts: m2seed=…`), the BuildKit
+  cache mount for `~/.m2`, then Maven Central. It is copied into `/opt/m2` as a real layer,
+  because GitHub's layer cache cannot keep cache mounts. `MAVEN_ARGS` makes Maven retry
+  429 / 5xx with backoff (both resolver 1 `aether.connector.http.*` and resolver 2
+  `aether.transport.http.*` keys, so a Maven bump keeps it). `src/main` only; tests are
+  **not** compiled (CI ran them already); the jar is extracted with
+  `-Djarmode=tools extract --layers --launcher`.
 - **Run stage**: `eclipse-temurin:21-jre-noble`, user 10001, four layers — `dependencies`,
   `spring-boot-loader`, `snapshot-dependencies`, `application` — so a code-only release is a
   layer of a few hundred KB. Started as `JarLauncher`.
@@ -120,14 +129,18 @@ All actions pinned to a major version; `permissions` are explicit and minimal pe
 
 - **`ci.yml`** — on every pull request and on pushes to `main` (pushes touching only
   `docs/**` / `*.md` are ignored). Jobs: `changes` (PRs only: did anything but docs change?),
-  `test` (`./mvnw -B -ntp verify` on Temurin 21 with the Maven cache, against a `postgres:17`
-  service, `REQUIRE_TEST_DB=true` so the `@DatabaseTest` tests fail rather than skip),
-  `image` (the Dockerfile builds; not pushed; runs beside `test`), and **`CI result`** — the
+  `test` (`./mvnw verify` on Temurin 21 against a `postgres:17` service,
+  `REQUIRE_TEST_DB=true` so the `@DatabaseTest` tests fail rather than skip; the same 429 /
+  5xx retries in `MAVEN_ARGS`; `~/.m2/repository` and `~/.m2/wrapper` kept by
+  `actions/cache` keyed on the pom and wrapper hash **with `restore-keys`**, so a pom change
+  starts from the previous repository — setup-java's `cache: maven` had no fallback),
+  `image` (the Dockerfile builds with that same cache, restored read-only, as its `m2seed`;
+  not pushed; runs beside `test`), and **`CI result`** — the
   one check to require: green when the others passed or were skipped on purpose. A new push
   to a PR cancels its older run. Target: under ~8 minutes with warm caches.
 - **`publish.yml`** — `workflow_run` after CI **succeeded** on a **push** to `main` in this
   repository (never PRs, never forks). Builds once with the GitHub Actions layer cache
-  (`scope=backend`), pushes `sha-<7>`, then moves `staging` to it — unless `staging` already
+  (`scope=backend`) and the test job's Maven cache as `m2seed`, pushes `sha-<7>`, then moves `staging` to it — unless `staging` already
   holds a newer commit (CI runs can finish out of order). The only job with
   `packages: write` besides the release. Environment: `staging`.
 - **`release.yml`** — on a **published** (not pre-) release `vX.Y.Z`: waits for approval on

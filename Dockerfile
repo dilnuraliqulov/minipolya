@@ -12,26 +12,61 @@
 # ---------------------------------------------------------------------------------------
 # Stage 1 — build. The full JDK and Maven exist only here and never reach the server image.
 # ---------------------------------------------------------------------------------------
+# An optional seed for the Maven repository: empty here. CI replaces this stage with the
+# runner's restored ~/.m2/repository (build-push-action `build-contexts: m2seed=…`, see
+# ci.yml / publish.yml), so a build on a fresh runner starts from what the last run already
+# downloaded instead of asking Maven Central again — the BuildKit cache mount below is never
+# exported to GitHub's cache. A local `docker build` needs nothing: the stage is just empty.
+FROM scratch AS m2seed
+
 FROM maven:3.9.11-eclipse-temurin-21 AS build
 
 WORKDIR /build
 
+# Maven Central answers bursts from shared CI addresses with 429 Too Many Requests (and now
+# and then a 5xx). Retry those, with backoff, instead of failing the build. MAVEN_ARGS is
+# read by every mvn below. Maven 3.9 (resolver 1.x, this image) reads aether.connector.http.*,
+# Maven 3.10+ (resolver 2) aether.transport.http.*; each ignores the other's, so both are
+# set and a bump of the image keeps the retries. Same values as ci.yml.
+ENV MAVEN_ARGS="-B -ntp \
+-Daether.connector.http.retryHandler.count=6 \
+-Daether.connector.http.retryHandler.interval=10000 \
+-Daether.connector.http.retryHandler.intervalMax=120000 \
+-Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504 \
+-Daether.transport.http.retryHandler.count=6 \
+-Daether.transport.http.retryHandler.interval=10000 \
+-Daether.transport.http.retryHandler.intervalMax=120000 \
+-Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504"
+
 # Dependencies first, in their own layer: pom.xml changes rarely, so a code-only change
-# re-uses them. Two caches work together here:
+# re-uses them. This layer must hold EVERYTHING `package` needs, because the package step
+# below runs offline (-o). `dependency:go-offline` alone is not enough: it never resolves
+# the compiler's annotationProcessorPaths (lombok, lombok-mapstruct-binding,
+# mapstruct-processor), which is exactly what a 429 once broke at package time. So the
+# layer also builds a one-class stub with the real pom — the real compiler (processors and
+# all), jar and spring-boot repackage — and throws the stub away.
 #
-#   * the BuildKit cache mount (/root/.m2, id minipolya-m2) survives between builds on the
-#     same machine, so a pom.xml change downloads only what is new;
-#   * the copy into /opt/m2 is an ordinary LAYER, which is what CI's GitHub Actions cache
-#     (cache-to type=gha) can store — cache mounts are not exported, so without this layer
-#     every CI build on a fresh runner would download the whole repository again.
-#
-# The package step reads /opt/m2 as a read-only tail repository (maven.repo.local.tail,
-# Maven 3.9+), so it works with a cold cache mount too.
+# Where the downloads come from, nearest first:
+#   * the m2seed stage (CI: the runner's restored ~/.m2/repository), copied in;
+#   * the BuildKit cache mount (/root/.m2, id minipolya-m2): survives between builds on the
+#     same machine;
+#   * Maven Central, with the retries above.
+# The result is copied into /opt/m2, an ordinary LAYER that the GitHub Actions layer cache
+# (cache-to type=gha in publish.yml) can store; a cache mount is never exported.
 COPY pom.xml ./
 RUN --mount=type=cache,id=minipolya-m2,target=/root/.m2 \
-    mvn -B -ntp -q dependency:go-offline \
- && mkdir -p /opt/m2 \
- && cp -a /root/.m2/repository /opt/m2/repository
+    --mount=type=bind,from=m2seed,target=/m2seed \
+    set -e; \
+    mkdir -p /root/.m2/repository; \
+    if [ -n "$(ls -A /m2seed 2>/dev/null)" ]; then cp -a /m2seed/. /root/.m2/repository/; fi; \
+    mvn -q dependency:go-offline; \
+    mkdir -p src/main/java/stub; \
+    printf 'package stub;\npublic class Stub { public static void main(String[] a) {} }\n' \
+        > src/main/java/stub/Stub.java; \
+    mvn -q -Dmaven.test.skip=true package; \
+    rm -rf src target; \
+    mkdir -p /opt/m2; \
+    cp -a /root/.m2/repository /opt/m2/repository
 
 COPY src/main ./src/main
 
@@ -44,10 +79,12 @@ RUN if find /build -name '.env*' -print | grep -q .; then \
 # Tests are not compiled or run here (-Dmaven.test.skip): CI runs the full suite against a
 # real PostgreSQL before this image is ever built, and the image is only built from a commit
 # that passed it. src/test is not even in the context (.dockerignore).
-RUN --mount=type=cache,id=minipolya-m2,target=/root/.m2 \
-    mvn -B -ntp -q -Dmaven.test.skip=true \
-        -Dmaven.repo.local=/root/.m2/repository \
-        -Dmaven.repo.local.tail=/opt/m2/repository \
+#
+# Offline (-o), from the dependency layer only: no network at this step, so no 429 here.
+# If this ever fails with "offline", something the build needs is missing from the layer
+# above — fix that step, do not drop -o.
+RUN mvn -o -q -Dmaven.test.skip=true \
+        -Dmaven.repo.local=/opt/m2/repository \
         package
 
 # Spring Boot's layered jar, extracted: dependencies (rarely change), the loader, snapshot
