@@ -25,6 +25,23 @@ public class AppProperties {
     private Cors cors = new Cors();
     private Dev dev = new Dev();
     private Uploads uploads = new Uploads();
+    private Build build = new Build();
+
+    /**
+     * Which build this is, for {@code GET /api/version} (see {@link BuildInfo}). Set by the
+     * Docker image (GIT_SHA, BUILD_TIME build arguments) and the server's compose file
+     * (APP_ENV); all empty in a local run, which the endpoint reports as {@code unknown}.
+     */
+    @Getter
+    @Setter
+    public static class Build {
+        /** GIT_SHA: the full commit SHA the image was built from. */
+        private String commit;
+        /** BUILD_TIME: when the image was built, ISO-8601 UTC. */
+        private String time;
+        /** APP_ENV: staging or prod; empty means "from the active profiles". */
+        private String env;
+    }
 
     @Getter
     @Setter

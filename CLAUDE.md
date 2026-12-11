@@ -96,6 +96,21 @@ Break none of these. Each is explained in full in the doc named beside it.
 - **Exactly one instance** of the app runs: the scheduled jobs and `LoginRateLimiter` assume
   it. A second instance needs ShedLock and a shared rate limiter first.
 
+### Profiles — `docs/claude/environment.md`, "Profiles"; `docs/claude/environments.md`
+
+- **App behaviour per environment lives in `application-{profile}.yaml`**, never in a
+  `docker-compose.*.yml`. Compose only chooses the profile, the image, resources and volumes,
+  and passes secrets and per-server values from `.env`. No setting is defined in both.
+- **`application-staging.yaml` equals `application-prod.yaml` except `app.bot.mode`**
+  (staging polls by default, prod is webhook). Staging's other loosening — the fake provider
+  — is a guard in code. `ProfileConfigTest` fails on any other difference; a new one needs a
+  stated reason there and in the doc.
+- Both trust Caddy's `X-Forwarded-For` (`forward-headers-strategy: native`) and show no error
+  detail. Hikari's `connection-timeout` is a number of **milliseconds**, not `10s`.
+- **`spring.jpa.open-in-view` stays `true`**: `GameService.joinGame` (deliberately not
+  transactional) relies on it. Don't turn it off without moving such lazy access into a
+  transaction first — the `@DatabaseTest` tests cannot catch it.
+
 ### API shape — list conventions in `docs/claude/admin-api.md`
 
 - **NEVER expose entities in API responses** — always map to a DTO, with MapStruct.
@@ -131,8 +146,11 @@ Break none of these. Each is explained in full in the doc named beside it.
   Telegram webhook at `POST /webhooks/telegram` — the only public path under `/webhooks` (the
   unsigned Payme/Click callbacks are gone). One origin fronts both repos (Caddy), so
   `CORS_ALLOWED_ORIGINS` is normally empty.
-- `deploy/` is the **only** copy of the deployment walkthrough; the frontend repository points
-  at it rather than duplicating it.
+- `deploy/` plus `docs/claude/environments.md` are the **only** copy of the deployment
+  walkthrough; the frontend repository points at them rather than duplicating them. The web
+  image's contract (name, tags, env vars) is in `environments.md`.
+- **Servers never build.** CI publishes images; prod changes only through an approved
+  GitHub release (`release.yml`), staging follows main (`publish.yml` → `auto-update.sh`).
 
 ### Other invariants
 
@@ -337,6 +355,7 @@ CLAUDE.md section to its new file.
 | `owner-api.md` | before touching anything under `/api/owner/**`, including the dashboard and stadium photos |
 | `telegram-bot.md` | before touching the bot: webhook / polling, the conversation, bot texts or the banner |
 | `environment.md` | before adding a setting, reading `.env`, or changing what a profile allows |
+| `environments.md` | before changing the Dockerfile, compose files, workflows or auto-update, setting up a server, or releasing / rolling back |
 | `deployment.md` | before deploying, or changing the reverse proxy, HTTPS, secrets, backups, the Compose server |
 | `testing.md` | before writing or running tests (the separate test database, `@DatabaseTest`) |
 | `dependencies.md` | before adding a dependency or touching the MapStruct / Lombok annotation processors |

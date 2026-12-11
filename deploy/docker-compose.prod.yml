@@ -1,0 +1,43 @@
+# MiniPolya — production: the OVH VPS (x86), ATMOS production, the real bot on a webhook.
+#
+# Layered over docker-compose.yml by the server's .env:
+#     COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+#     IMAGE_TAG=prod             ← the latest APPROVED release (or a pinned vX.Y.Z)
+#
+# Changes only through an approved GitHub release: the release workflow moves the `prod` tag,
+# and deploy/auto-update.sh deploys it within ~2 minutes. Nothing here is overridable that
+# would let this server run as anything but production.
+
+services:
+  postgres:
+    # Sized for a 4–8 GB server; set the *_MEM_LIMIT values in .env to fit the actual one.
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
+    mem_reservation: ${POSTGRES_MEM_RESERVATION:-512m}
+    # A bit more of the database in memory than the image default (128 MB): about a quarter
+    # of the container's limit is the usual starting point. max_connections is the image's
+    # default, stated because application-prod.yaml's pool (20) is sized against it.
+    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}", "-c", "max_connections=100"]
+
+  backend:
+    environment:
+      # Fixed, not read from .env: production is prod,atmos and nothing else. What it means
+      # is in application-prod.yaml (webhook mode, forwarded headers, no error detail, the
+      # connection pool, INFO logging) and in the guards that refuse the fake provider,
+      # polling, a missing webhook secret, a non-https Mini App URL and any ATMOS
+      # environment other than production.
+      SPRING_PROFILES_ACTIVE: prod,atmos
+
+      # Per-server values from .env that this server cannot run without; compose stops with
+      # the message instead of the app starting and refusing.
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?set TELEGRAM_WEBHOOK_SECRET in .env (openssl rand -hex 32)}
+      ATMOS_ENVIRONMENT: ${ATMOS_ENVIRONMENT:?set ATMOS_ENVIRONMENT=production in .env, beside the production ATMOS keys}
+
+    # 2 GB by default: the heap gets ~1.4 GB (MaxRAMPercentage=70) and the JVM picks G1.
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
+    mem_reservation: ${BACKEND_MEM_RESERVATION:-1g}
+
+  caddy:
+    environment:
+      # For the web image's runtime config (the backend derives its own from the profile).
+      APP_ENV: prod
+    mem_limit: ${CADDY_MEM_LIMIT:-256m}

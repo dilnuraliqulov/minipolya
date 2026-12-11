@@ -53,6 +53,9 @@ public class SecurityConfig {
                         // {"status":"UP"} only (management.endpoint.health.show-details: never),
                         // and health is the one actuator endpoint exposed at all.
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // Which build is answering: commit, build time, environment — nothing secret
+                        // (VersionController). The auto-update script and the frontend read it.
+                        .requestMatchers(HttpMethod.GET, "/api/version").permitAll()
                         // Dev-only tools (the fake payments view): no JWT, but they exist only under
                         // the dev profile and answer 404 without X-Dev-Login-Key (DevLoginKeyInterceptor).
                         .requestMatchers(HttpMethod.GET, "/api/dev/**").permitAll()

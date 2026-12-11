@@ -2,7 +2,8 @@
 #
 # Nightly backup of the MiniPolya database, keeping the last 14 days.
 #
-# Run from cron on the SERVER (step 12 of DEPLOYMENT-AWS.md installs the entry):
+# Run by deploy/auto-update.sh before every backend update (which refuses to update when it
+# fails), and nightly from cron on the SERVER (docs/claude/environments.md installs it):
 #
 #     15 2 * * * /home/ubuntu/minipolya/minipolyaBackend/deploy/backup.sh >> /home/ubuntu/minipolya/backups/backup.log 2>&1
 #
@@ -27,8 +28,9 @@ set -euo pipefail
 # break the cron entry.
 # ---------------------------------------------------------------------------------------
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKUP_DIR="${BACKUP_DIR:-$(cd "$DEPLOY_DIR/../.." && pwd)/backups}"
-KEEP_DAYS="${KEEP_DAYS:-14}"
+# Set before .env is read, so a value given on the command line wins over an empty line there.
+BACKUP_DIR_ARG="${BACKUP_DIR:-}"
+KEEP_DAYS_ARG="${KEEP_DAYS:-}"
 
 # The same .env docker compose reads. Overridable (ENV_FILE=…) for a configuration kept
 # outside the checkout, and so this script can be exercised against a throwaway one.
@@ -40,11 +42,15 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 # POSTGRES_DB and POSTGRES_USER come from it. `set -a` marks everything it defines for
-# export, so pg_dump inside the container inherits them.
+# export — COMPOSE_FILE included, so `docker compose` below picks this server's files.
 set -a
 # shellcheck disable=SC1090,SC1091  # a runtime path, and it holds secrets
 source "$ENV_FILE"
 set +a
+
+# Defaults applied after .env, so an empty `BACKUP_DIR=` line there means "the default".
+BACKUP_DIR="${BACKUP_DIR_ARG:-${BACKUP_DIR:-$(cd "$DEPLOY_DIR/../.." && pwd)/backups}}"
+KEEP_DAYS="${KEEP_DAYS_ARG:-${KEEP_DAYS:-14}}"
 
 : "${POSTGRES_DB:?POSTGRES_DB is not set in .env}"
 : "${POSTGRES_USER:?POSTGRES_USER is not set in .env}"

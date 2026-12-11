@@ -1,0 +1,39 @@
+# MiniPolya — staging: the AWS EC2 t3.small (x86, 2 GB), the ATMOS sandbox, a TEST bot.
+#
+# Layered over docker-compose.yml by the server's .env:
+#     COMPOSE_FILE=docker-compose.yml:docker-compose.staging.yml
+#     IMAGE_TAG=staging          ← the latest image built from main
+#
+# Follows main automatically: every merge to main that passes CI publishes a new `staging`
+# image, and deploy/auto-update.sh deploys it within ~2 minutes.
+
+services:
+  postgres:
+    # The server has 2 GB in total. Postgres gets 512 MB, ample for a test deployment;
+    # shared_buffers stays at the image default (128 MB), well inside it. max_connections
+    # is stated because application-staging.yaml's pool (20) is sized against it.
+    command: ["postgres", "-c", "max_connections=100"]
+    mem_limit: 512m
+    mem_reservation: 256m
+
+  backend:
+    environment:
+      # The profile is the one behaviour choice made here; what it means is in
+      # application-staging.yaml (bot polling by default, forwarded headers, no error
+      # detail, the connection pool, INFO logging). `atmos` wires the real ATMOS client
+      # against the SANDBOX. Override in .env only to fall back to plain `staging` (fake
+      # payments) for a while. Never add `dev`.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-staging,atmos}
+      # TELEGRAM_BOT_MODE is not set here: application-staging.yaml polls by default. A TEST
+      # bot, never production's — polling deletes the bot's webhook.
+
+    # 900 MB, inside which the image's MaxRAMPercentage=70 gives the heap about 630 MB.
+    # The JVM picks SerialGC at this size.
+    mem_limit: 900m
+    mem_reservation: 512m
+
+  caddy:
+    environment:
+      # For the web image's runtime config (the backend derives its own from the profile).
+      APP_ENV: staging
+    mem_limit: 128m

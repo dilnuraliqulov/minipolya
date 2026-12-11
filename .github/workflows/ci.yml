@@ -1,0 +1,149 @@
+# CI: build and test every pull request and every push to main.
+#
+# The one check to require in branch protection is "CI result" (the last job). It is always
+# reported, whatever else ran, so a docs-only pull request is not stuck waiting for a check
+# that never comes:
+#
+#   pull_request   every PR runs this workflow; `changes` decides whether anything but
+#                  docs/** and *.md changed, and `test` / `image` are skipped when not.
+#   push to main   docs-only pushes do not run it at all (paths-ignore), so they also never
+#                  publish a new image (publish.yml follows a successful run of this one).
+#
+# Docs: docs/claude/environments.md.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a PR cancels its older run; runs on main always finish (publish needs them).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"   # paths-ignore already filtered pushes
+            exit 0
+          fi
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')"
+          echo "$files"
+          if echo "$files" | grep -qvE '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs/** and *.md changed: build and tests skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Build and test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    # The @DatabaseTest tests need a real PostgreSQL (btree_gist, the EXCLUDE constraint).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: minipolya_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d minipolya_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      TEST_DB_URL: jdbc:postgresql://localhost:5432/minipolya_test
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      # Fail, never skip, the database tests if the service above is not reachable.
+      REQUIRE_TEST_DB: "true"
+      TZ: UTC
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: mvn verify
+        run: ./mvnw -B -ntp verify
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
+
+  image:
+    # The Dockerfile still builds (not pushed). Runs beside the tests, so it adds no time.
+    name: Docker build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
+          cache-from: type=gha,scope=backend
+
+  result:
+    # The required check. Green when every job above passed or was skipped on purpose.
+    name: CI result
+    needs: [changes, test, image]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.test.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: |
+          echo "changes=$CHANGES test=$TEST image=$IMAGE"
+          [ "$CHANGES" = "success" ] || exit 1
+          for r in "$TEST" "$IMAGE"; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

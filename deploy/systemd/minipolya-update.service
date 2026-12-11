@@ -1,0 +1,32 @@
+# MiniPolya auto-update: one run of deploy/auto-update.sh. Started by minipolya-update.timer.
+#
+# Install (both servers; docs/claude/environments.md):
+#   sudo cp ~/minipolya/minipolyaBackend/deploy/systemd/minipolya-update.* /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now minipolya-update.timer
+#
+# The paths and the user assume the checkout at /home/ubuntu/minipolya/minipolyaBackend and
+# the `ubuntu` user in the docker group. Adjust both lines if yours differ.
+#
+#   systemctl list-timers minipolya-update.timer   when it runs next
+#   journalctl -u minipolya-update.service -n 50   what the last runs said
+#   tail -f ~/minipolya/logs/auto-update.log       every change, old sha → new sha
+
+[Unit]
+Description=MiniPolya: pull new images, back up, deploy, check, roll back
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+SupplementaryGroups=docker
+WorkingDirectory=/home/ubuntu/minipolya/minipolyaBackend/deploy
+ExecStart=/home/ubuntu/minipolya/minipolyaBackend/deploy/auto-update.sh
+# A backup, a pull, a Liquibase migration and three minutes of checks fit comfortably.
+TimeoutStartSec=20min
+# Exit 2 = another run holds the lock: not a failure.
+SuccessExitStatus=2
+Nice=5

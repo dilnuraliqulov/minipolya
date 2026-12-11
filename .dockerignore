@@ -1,37 +1,18 @@
-# What must never be sent to the Docker daemon as build context.
+# What the Docker build may see: an allow-list, not a deny-list.
 #
-# Two reasons: secrets (a .env read into an image layer would be readable by anyone who can
-# pull it) and size (target/ and uploads/ are hundreds of megabytes and would be copied over
-# on every build, on a 2 GB server).
+# The Dockerfile needs pom.xml and src/main and nothing else. Starting from "nothing" means a
+# new file in the repository — a secret, a dump, a 500 MB uploads folder — never reaches the
+# build context by accident. The Dockerfile also fails the build if a .env gets in.
 
-# Secrets — the build needs none of these, and the Dockerfile copies only pom.xml and src/.
-.env
-.env.*
-!.env.example
+# Everything out…
+*
 
-# Build output: the image builds the jar itself, from source.
-target/
+# …then only what the build reads back in.
+!pom.xml
+!src/main/
 
-# Uploaded stadium photos: they live on a named volume, never in the image.
-uploads/
-
-# Git history and local tooling.
-.git
-.gitignore
-.gitattributes
-.idea
-.vscode
-.mvn/wrapper/maven-wrapper.jar
-
-# JVM crash dumps and logs that happen to be lying around.
-*.log
-hs_err_pid*
-replay_pid*
-
-# Documentation, Postman collections and the deploy files: none are compiled into the jar.
-# deploy/ is excluded on purpose — docker-compose.yml reads it from the host, not the image.
-*.md
-docs/
-postman/
-scripts/
-deploy/
+# And never a secret, wherever it sits, even inside src/main.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key

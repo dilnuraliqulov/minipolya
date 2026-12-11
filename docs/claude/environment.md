@@ -134,9 +134,38 @@ Without this the first missing value surfaced as `Could not resolve placeholder
 ## Profiles
 
 `SPRING_PROFILES_ACTIVE` picks them; several can be active at once
-(`prod,atmos`). Nothing is a profile-specific *file* except
-`application-staging.yaml` — every other difference is a guard that reads the
-active profiles at startup.
+(`prod,atmos`). Two profiles have a file of their own, holding **behaviour only** — never a
+secret, never a per-server value:
+
+| Setting | `application-staging.yaml` | `application-prod.yaml` | Why |
+|---|---|---|---|
+| `server.forward-headers-strategy` | `native` | `native` | real client IPs behind Caddy, for `LoginRateLimiter` and the audit log |
+| `server.error.include-{message,binding-errors,stacktrace}` / `include-exception` | `never` / `false` | `never` / `false` | Spring's own `/error` says nothing about the inside |
+| `spring.datasource.hikari.maximum-pool-size` / `minimum-idle` / `connection-timeout` | 20 / 5 / 10000 ms | 20 / 5 / 10000 ms | see below |
+| `logging.level.root`, `…minipolya_backend` | `INFO` | `INFO` | the conventions' log lines, no DEBUG noise |
+| `app.bot.mode` | `${TELEGRAM_BOT_MODE:polling}` | `webhook` | **the one difference** |
+
+`ProfileConfigTest` loads both as a real start-up does and fails if any other setting
+resolves differently. Every other difference between the profiles is a **guard** that reads
+the active profiles at startup (the table below).
+
+**The pool.** PostgreSQL runs with `max_connections=100` (stated in both compose files), 3 of
+them reserved for superusers. One backend instance, whose old and new containers never
+overlap during a deploy: 20 leaves ~77 for `pg_dump`, an operator's `psql` and `pg_isready`
+(even an overlap would be 40). 20 rather than 10 because a payment keeps its connection —
+the payment row is locked — while it waits up to 30 s for ATMOS, and ten slow ATMOS calls
+must not starve every other request. A request waits at most 10 s for a connection
+(Hikari's default is 30 s) and then fails with an error that says the pool is exhausted.
+Local runs and the tests keep `application.yaml`'s 10: every cached test context holds a
+pool, and they share one PostgreSQL.
+
+**Open Session in View stays on** (`spring.jpa.open-in-view: true` in `application.yaml`,
+every profile). `GameService.joinGame` is deliberately not `@Transactional` — a team game's
+join commits step by step — and loads the game, team and user outside a transaction, passes
+the game into the transactional `TeamGameService.join` (which reads `game.getStadium()`), and
+maps the participant's lazy `user.name` (`GameParticipantMapper`) afterwards. Turning it off
+would make that a `LazyInitializationException`, and `@DatabaseTest` would not notice: it runs
+each request inside the test's own transaction.
 
 | Profile | What it is | Dev sign-in | Payments | Bot mode | Secrets |
 |---|---|---|---|---|---|
@@ -162,7 +191,7 @@ As strict as prod:
 - **Real secrets, or it does not start.** `CardTokenCipher` demands a real
   `CARD_TOKEN_KEY` here exactly as under `prod` (no fixed development key), and
   the required-settings check below refuses to start with any of them missing.
-- **The real client IP.** `application-staging.yaml` sets
+- **The real client IP.** `application-staging.yaml` (like `application-prod.yaml`) sets
   `server.forward-headers-strategy: native`, so Tomcat's `RemoteIpValve` takes
   the client IP from `X-Forwarded-For` behind the platform's edge proxy. Without
   it every admin would share one 20-attempt sign-in budget and every audit entry

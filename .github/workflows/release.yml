@@ -1,0 +1,101 @@
+# Release: promote an already-built, staging-tested image to production. No rebuild.
+#
+#   release published (tag vX.Y.Z)  → sha-<7 of the tag's commit> is retagged vX.Y.Z and prod
+#   run by hand with a version       → prod is moved back to an existing vX.Y.Z (rollback)
+#
+# Both wait for approval on the "production" environment (required reviewer). The prod
+# server's auto-update deploys the new `prod` within ~2 minutes, and checks out this repo's
+# deploy files at the same commit (the image's revision label) — the release's own.
+#
+# A tag whose commit never passed CI on main has no sha image: the job fails and says so.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Roll prod back (or forward) to this existing release, e.g. v1.4.2"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/dilnuraliqulov/minipolya-backend
+
+jobs:
+  promote:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Which version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          version="$TAG"
+          [ "$EVENT" = "workflow_dispatch" ] && version="$INPUT"
+          if ! echo "$version" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$version' is not vX.Y.Z"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: github.event_name == 'release'
+        with:
+          ref: refs/tags/${{ steps.v.outputs.version }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Promote the tag's sha image to ${{ steps.v.outputs.version }} and prod
+        if: github.event_name == 'release'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          short="${sha::7}"
+          if ! docker buildx imagetools inspect "$IMAGE:sha-$short" >/dev/null 2>&1; then
+            echo "::error::No image $IMAGE:sha-$short. The commit of $VERSION ($short) was never published from main — merge it to main, wait for CI and Publish, then tag that commit."
+            exit 1
+          fi
+          built="$(docker buildx imagetools inspect "$IMAGE:sha-$short" \
+            --format '{{ index .Image.Config.Labels "org.opencontainers.image.revision" }}')"
+          if [ "$built" != "$sha" ]; then
+            echo "::error::$IMAGE:sha-$short was built from '$built', not $sha."
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" --tag "$IMAGE:prod" "$IMAGE:sha-$short"
+          echo "::notice::$VERSION and prod → sha-$short"
+
+      - name: Move prod back to ${{ steps.v.outputs.version }}
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::No image $IMAGE:$VERSION — only a released version can go to prod."
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGE:prod" "$IMAGE:$VERSION"
+          echo "::notice::prod → $VERSION"

@@ -3,9 +3,12 @@
 # One host serves everything, which is what makes the rest of the deployment simple: the
 # Mini App at /, the admin panel at /admin, and the API at /api on the SAME origin. The
 # browser therefore never makes a cross-origin call, so the backend needs no CORS headers
-# and no public address of its own, and the frontend is built with VITE_API_URL empty.
+# and no public address of its own, and the apps call /api on their own origin.
 #
-# Mounted read-only into the caddy container by docker-compose.yml. After editing it:
+# The caddy container runs the web image (ghcr.io/dilnuraliqulov/minipolya-web, built by the
+# frontend repository), which puts the built apps in /srv. This file is mounted over the
+# image's own by docker-compose.yml, so the routing to the backend lives — and is released —
+# with the backend. After editing it:
 #   docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
 #   docker compose exec caddy caddy reload   --config /etc/caddy/Caddyfile
 # which swaps the configuration without dropping connections or re-fetching certificates.
@@ -178,6 +181,16 @@
 				write_timeout 120s
 			}
 		}
+	}
+
+	# ------------------------------------------------------------------------------------
+	# 1b. The Telegram webhook → the backend. Exactly this path, nothing else under
+	#     /webhooks: production's bot runs in webhook mode (Telegram POSTs every update here
+	#     with X-Telegram-Bot-Api-Secret-Token, which the backend checks — 403 without it).
+	#     On staging the bot polls and the backend answers 403 here, which is harmless.
+	# ------------------------------------------------------------------------------------
+	handle /webhooks/telegram {
+		reverse_proxy backend:8080
 	}
 
 	# ------------------------------------------------------------------------------------

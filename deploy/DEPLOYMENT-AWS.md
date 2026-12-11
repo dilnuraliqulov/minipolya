@@ -1,5 +1,18 @@
 # MiniPolya on one AWS EC2 server — a test deployment
 
+> **Since 2026-12-08 the servers no longer build anything.** CI builds the images, the
+> server pulls them, and `deploy/auto-update.sh` deploys every new `staging` image by itself.
+> **`docs/claude/environments.md` is now the walkthrough** for the flow, `.env`
+> (`deploy/.env.staging.example` / `.env.prod.example` replace `.env.example`), moving this
+> server to pulled images, the production server, releases and rollbacks. Read §5 ("Get the
+> code"), §6 (".env"), §7 ("Start it", `--build`) and §11 ("Deploying a change") with that in
+> mind: wherever this file says `docker compose up -d --build`, it is now
+> `docker compose pull && docker compose up -d` — or nothing at all, as the timer does it.
+> `VITE_*` values are no longer build arguments but runtime settings of the web image
+> (`YANDEX_MAPS_API_KEY`, `MINIAPP_SHORT_NAME`, …). Everything else here — the AWS account,
+> the instance, SSH from Windows, swap, Docker, ufw, the first admin, @BotFather, Yandex,
+> backups and restore, troubleshooting, costs — still applies as written.
+
 How to put MiniPolya on a single Ubuntu server on AWS, step by step, from an account that
 does not exist yet to a working `https://…` the Mini App opens inside Telegram.
 
