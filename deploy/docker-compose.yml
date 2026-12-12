@@ -195,8 +195,11 @@ services:
     volumes:
       # This repository's Caddyfile, mounted over the image's own: the routing to the backend
       # (/api, /webhooks/telegram), the headers and the CSP belong with the backend's deploy
-      # files and change in the same release. Reload in place after editing:
-      #   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+      # files and change in the same release. After a change, RESTART caddy (auto-update.sh
+      # does when a new backend image brings one): git replaces the file, and this
+      # single-file mount keeps the running container on the old copy, so `caddy reload`
+      # is not enough. By hand, on staging:
+      #   cd ~/minipolya/minipolyaBackend && git fetch origin && git checkout --detach origin/main && cd deploy && docker compose up -d && docker compose restart caddy
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
 
       # The certificates and the Let's Encrypt account. Without this volume every restart

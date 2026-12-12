@@ -18,7 +18,9 @@
 #           tag, with compose files and scripts that always match the running image;
 #        b. deploy/backup.sh — it must succeed, or nothing is deployed (and the deploy files
 #           go back). Either failing is retried after 15 minutes, not every run.
-#   3. `docker compose up -d`.
+#   3. `docker compose up -d`. If the checkout changed deploy/Caddyfile, Caddy is restarted
+#      too: compose does not recreate it for a changed file, and the single-file bind mount
+#      would keep showing it the old copy (git replaces the file rather than rewriting it).
 #   4. Checks, up to 3 minutes: /actuator/health is UP and GET /api/version reports the new
 #      commit (backend), and the site answers 200 through Caddy (web).
 #   5. Fails → ERROR in the log, the previous images (by local image id, kept in the state
@@ -170,6 +172,19 @@ checkout_deploy_files() {
 		git -C "$REPO_DIR" fetch --quiet --tags origin || return 1
 	fi
 	git -C "$REPO_DIR" -c advice.detachedHead=false checkout --quiet --detach "$rev"
+}
+
+# Restarts Caddy when deploy/Caddyfile differs between two deploy commits. `up -d` does not
+# recreate Caddy for a changed file, and a `caddy reload` is not enough: git replaces the
+# file, and the single-file bind mount keeps the container on the old copy until a restart.
+# Returns 1 if a needed restart failed; 0 if it worked or was not needed.
+restart_caddy_if_changed() {
+	local from="$1" to="$2"
+	[[ -n "$from" && -n "$to" && "$from" != "$to" ]] || return 0
+	git -C "$DEPLOY_DIR" diff --quiet "$from" "$to" -- Caddyfile 2>/dev/null && return 0
+	log "Caddyfile changed $(short "$from") → $(short "$to") — restarting caddy"
+	caddy_restarted=true
+	docker compose restart caddy >>"$LOG_FILE" 2>&1 || { error "docker compose restart caddy failed"; return 1; }
 }
 
 # Points a service's tag back at the image its container runs (if the two differ).
@@ -331,16 +346,19 @@ main() {
 		[[ " ${changed[*]} " == *" $svc "* ]] || pin_running "$svc"
 	done
 
-	local t=$SECONDS ok=true
+	local t=$SECONDS ok=true caddy_restarted=false
 	if ! docker compose up -d --pull never >>"$LOG_FILE" 2>&1; then
 		error "docker compose up failed"
+		ok=false
+	fi
+	if $ok && ! restart_caddy_if_changed "$prev_commit" "$(deploy_commit)"; then
 		ok=false
 	fi
 
 	if $ok && $backend_changed && ! wait_for_backend "$new_rev"; then
 		ok=false
 	fi
-	if $ok && $web_changed && ! wait_for_web; then
+	if $ok && { $web_changed || $caddy_restarted; } && ! wait_for_web; then
 		ok=false
 	fi
 
@@ -370,6 +388,8 @@ main() {
 	done
 	write_state bad.env "${bad_lines[@]}" "failed_at=$(date -Is)"
 
+	local failed_commit
+	failed_commit="$(deploy_commit)"
 	if [[ -n "$prev_commit" ]] && ! checkout_deploy_files "$prev_commit"; then
 		error "could not restore the deploy files at $(short "$prev_commit")"
 	fi
@@ -381,6 +401,7 @@ main() {
 		fi
 	done
 	if docker compose up -d --pull never >>"$LOG_FILE" 2>&1 &&
+		restart_caddy_if_changed "$failed_commit" "$(deploy_commit)" &&
 		{ ! $backend_changed || wait_for_backend "$old_rev"; }; then
 		error "rolled back: ${changed[*]} on the previous image again (backend $(short "$old_rev")). Fix forward with a new build, or pin IMAGE_TAG. If the failed release ran new Liquibase changesets and the old version will not start on them, restore the backup taken just before (see environments.md)."
 	else

@@ -1371,9 +1371,11 @@ The Mini App shows pitch locations with the Yandex Maps JavaScript API v3. The k
   origin. The Caddyfile sets `Referrer-Policy: strict-origin-when-cross-origin`, which sends
   the origin (never the path) to Yandex. `no-referrer` or `same-origin` would make every map
   request look unauthorised and the maps would stop loading. Do not "tighten" that header.
-- **The CSP.** `api-maps.yandex.ru` and `*.maps.yandex.net` are listed in `script-src`,
-  `connect-src` and `img-src`, and `'wasm-unsafe-eval'` lets the renderer compile its
-  WebAssembly. Remove any of those and the map fails in the browser console.
+- **The CSP.** The Caddyfile lists Yandex's official sources for the Maps JS API v3
+  (`api-maps.yandex.ru`, `*.api-maps.yandex.ru`, `yastatic.net`, `*.maps.yandex.net`, and
+  `'unsafe-eval'` for the vector engine; see the comment above the CSP there), and
+  `'wasm-unsafe-eval'` lets the renderer compile its WebAssembly. Remove any of those and
+  the map never becomes ready — the app falls back to OpenStreetMap.
 
 **If the key is empty or Yandex fails to load**, the app falls back to Leaflet with
 OpenStreetMap tiles on its own. The maps still work, they just look different — a perfectly
@@ -1416,14 +1418,14 @@ docker compose up -d --build backend     # backend only
 docker compose up -d --build caddy       # frontend bundle only
 ```
 
-And for a Caddyfile change, no rebuild at all — it is mounted, so reload it in place:
+And for a Caddyfile change, no rebuild at all — it is mounted, but it needs a **restart**
+(not `caddy reload`: git replaces the file, and the single-file mount keeps the running
+container on the old copy). See `docs/claude/environments.md`, "Changing deploy files":
 
 ```bash
 docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile   # check first
-docker compose exec caddy caddy reload   --config /etc/caddy/Caddyfile
+cd ~/minipolya/minipolyaBackend && git fetch origin && git checkout --detach origin/main && cd deploy && docker compose up -d && docker compose restart caddy
 ```
-
-That swaps the configuration without dropping a connection or re-fetching the certificate.
 
 Verify after any deploy:
 
