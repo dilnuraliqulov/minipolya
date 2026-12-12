@@ -45,10 +45,15 @@ What is worth knowing without reading all of it:
 - **The web image comes from the other repository**, prebuilt; its runtime settings
   (`SITE_HOST`, `BOT_USERNAME`, `MINIAPP_SHORT_NAME`, …) are environment variables, not
   build arguments — see the contract in [environments.md](environments.md).
-- **The Caddyfile is mounted, not baked in**, so a header or route change is
-  `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`. Its CSP must
-  stay on one line: an HTTP header cannot contain a newline, and Caddy silently drops a
-  header it cannot send.
+- **The Caddyfile is mounted, not baked in**, so a header or route change needs no new
+  image — but it needs a **restart** of Caddy, not `caddy reload`: git replaces the file,
+  and a single-file bind mount keeps the running container on the old copy. auto-update
+  restarts Caddy when a new backend image brings a changed Caddyfile; by hand, see
+  [environments.md](environments.md), "Changing deploy files". Its CSP must stay on one
+  line: an HTTP header cannot contain a newline, and Caddy silently drops a header it
+  cannot send. **That CSP is the only one that runs on the servers** (the web image's own
+  Caddyfile, which sets none, is mounted over); the frontend's `vite.config.ts` sends the
+  same policy for `npm run preview` only, and the two are kept in sync by hand.
 - **`/actuator/health`** is the container health check and the only actuator endpoint
   exposed (`show-details: never`).
 - **`deploy/atmos-smoke.sh`** proves the ATMOS sandbox from the server: token → bind a card

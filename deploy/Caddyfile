@@ -8,10 +8,12 @@
 # The caddy container runs the web image (ghcr.io/dilnuraliqulov/minipolya-web, built by the
 # frontend repository), which puts the built apps in /srv. This file is mounted over the
 # image's own by docker-compose.yml, so the routing to the backend lives — and is released —
-# with the backend. After editing it:
+# with the backend. auto-update.sh restarts Caddy when a new backend image brings a changed
+# Caddyfile. To apply one by hand (staging; on prod check out the release tag instead):
+#   cd ~/minipolya/minipolyaBackend && git fetch origin && git checkout --detach origin/main && cd deploy && docker compose up -d && docker compose restart caddy
+# Restart, not `caddy reload`: git replaces this file, and the single-file bind mount keeps
+# the running container on the old copy until it restarts. Check a change first with
 #   docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
-#   docker compose exec caddy caddy reload   --config /etc/caddy/Caddyfile
-# which swaps the configuration without dropping connections or re-fetching certificates.
 {
 	# Where Let's Encrypt sends expiry warnings and problem reports. Compose passes
 	# ACME_EMAIL from .env; with it unset Caddy still issues certificates, it just has no
@@ -25,8 +27,8 @@
 	# The admin API is left at its default, which binds to 127.0.0.1:2019 INSIDE the
 	# container. Nothing publishes that port, so it is reachable only by a process already
 	# in the container — which is exactly what `docker compose exec caddy caddy reload`
-	# is, and the reason the reload above works without restarting anything. Turning it
-	# off (`admin off`) would make that reload impossible and buy nothing here.
+	# is. A reload only sees a file edited in place; after a git checkout, restart (see
+	# above). Turning it off (`admin off`) would make reloads impossible and buy nothing.
 
 	# One line per request, as JSON, to the container's log (`docker compose logs caddy`).
 	log {
@@ -94,8 +96,10 @@
 		Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=()"
 
 		# The Content-Security-Policy: only what the two apps actually load, everything else
-		# refused by the browser. It is the same policy the Vite preview server sends
-		# (`vite.config.ts`), so what works in `npm run preview` works here.
+		# refused by the browser. THIS is the only CSP that runs on the servers: compose mounts
+		# this file over the web image's own Caddyfile, which sets none. The frontend's
+		# `vite.config.ts` sends the same policy for `npm run preview` only — keep the two in
+		# sync by hand, or a fix there never reaches staging or prod.
 		#
 		# It MUST stay on one line. An HTTP header value cannot contain a newline, so a
 		# Caddyfile value broken across lines produces a header Caddy then drops — the
@@ -106,9 +110,24 @@
 		#   script-src   'self' — our own bundles. 'unsafe-inline' — index.html runs a small
 		#                classic script before the bundle so the first paint already uses the
 		#                saved theme. telegram.org — telegram-web-app.js, the Mini App
-		#                bridge. The Yandex hosts — the Maps JS API v3 and the chunks it
-		#                fetches. 'wasm-unsafe-eval' lets the map renderer compile its
-		#                WebAssembly; it does NOT allow eval() of strings.
+		#                bridge. 'wasm-unsafe-eval' lets the map renderer compile its
+		#                WebAssembly.
+		#   Yandex       The Maps JS API v3 (the frontend loads api-maps.yandex.ru/v3/). Its
+		#                sources are Yandex's "basic API operation" list, nothing more:
+		#                https://yandex.com/maps-api/docs/js-api/common/connection/csp.html
+		#                  script-src   api-maps.yandex.ru, *.api-maps.yandex.ru,
+		#                               yastatic.net, 'unsafe-eval' (the vector engine
+		#                               parses tiles with it — without it the map never
+		#                               becomes ready and the app falls back to OSM)
+		#                  style-src    api-maps.yandex.ru, *.api-maps.yandex.ru, yastatic.net
+		#                  img-src      data:, api-maps.yandex.ru, *.api-maps.yandex.ru,
+		#                               *.maps.yandex.net, yastatic.net
+		#                  connect-src  api-maps.yandex.ru, *.api-maps.yandex.ru,
+		#                               *.maps.yandex.net
+		#                  worker-src   data:, api-maps.yandex.ru, *.api-maps.yandex.ru,
+		#                               yastatic.net
+		#                *.maps.yandex.net in script-src is from before. No suggest, search
+		#                or routing is used, so those hosts are not here.
 		#   style-src    Tailwind and the splash both inject style, and Leaflet's CSS is
 		#                bundled.
 		#   img-src      data:/blob: are canvas output and marker images; the rest are map
@@ -120,13 +139,13 @@
 		#   font-src     self-hosted Inter (admin panel) and nothing remote.
 		#   connect-src  'self' is our own API on this origin; the Yandex hosts are the
 		#                map's own requests. No analytics, no third-party API.
-		#   worker-src   the map renderer starts a worker from a blob: URL.
+		#   worker-src   the map renderer starts workers from blob: URLs (and Yandex's hosts).
 		#   frame-ancestors  the Mini App runs inside Telegram's web clients and must be
 		#                embeddable by nobody else. This replaces X-Frame-Options, which
 		#                cannot name an allowed origin. Telegram's native clients are not
 		#                browsers and are unaffected.
 		#   object-src   'none' — no Flash, no applets, no <embed>.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://telegram.org https://api-maps.yandex.ru https://*.maps.yandex.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.maps.yandex.net https://api-maps.yandex.ru https://*.openstreetmap.org https://*.tile.openstreetmap.org https://t.me https://*.telesco.pe https://*.cdn-telegram.org; font-src 'self' data:; connect-src 'self' https://api-maps.yandex.ru https://*.maps.yandex.net; worker-src 'self' blob:; frame-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org https://telegram.org; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://telegram.org https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://yastatic.net https://*.maps.yandex.net; style-src 'self' 'unsafe-inline' https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://yastatic.net; img-src 'self' data: blob: https://*.maps.yandex.net https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://yastatic.net https://*.openstreetmap.org https://*.tile.openstreetmap.org https://t.me https://*.telesco.pe https://*.cdn-telegram.org; font-src 'self' data:; connect-src 'self' https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://*.maps.yandex.net; worker-src 'self' blob: data: https://api-maps.yandex.ru https://*.api-maps.yandex.ru https://yastatic.net; frame-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org https://telegram.org; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 		# Don't advertise the server software.
 		-Server

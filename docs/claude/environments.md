@@ -196,6 +196,27 @@ release tag's — with no bundle to download and the same script on both servers
 key), and no local edits to tracked files (git refuses to switch, and the update stops with
 an ERROR — local configuration belongs in `.env`, which is untracked).
 
+### Changing deploy files (Caddyfile, compose files)
+
+Deploy files reach a server **only with a new backend image**: auto-update checks them out
+at that image's commit, then `docker compose up -d`, which recreates a container only when
+its image or its compose definition changed — **never for a changed Caddyfile**. So
+auto-update restarts Caddy itself when the Caddyfile differs between the old and new commit
+(one `Caddyfile changed … — restarting caddy` line in the log). Restart, not
+`caddy reload`: git replaces the file, and the single-file bind mount keeps the running
+container on the old copy until it restarts.
+
+A deploy-file change that must go out **without** waiting for a backend image (or one a
+docs-only push never builds), by hand on staging — the checkout is detached, so `git pull`
+does not work:
+
+```bash
+cd ~/minipolya/minipolyaBackend && git fetch origin && git checkout --detach origin/main && cd deploy && docker compose up -d && docker compose restart caddy
+```
+
+On prod, check out the release tag (`git checkout --detach v<X.Y.Z>`) instead of
+`origin/main`. Auto-update moves the checkout again with the next backend image.
+
 ## First-time setup: staging (moving the AWS server from building to pulling)
 
 The server already runs from `~/minipolya/minipolyaBackend/deploy` with project name
