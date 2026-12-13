@@ -90,8 +90,13 @@ public class TestData {
     }
 
     /**
-     * Turns the card-payment kill switch on (it is off by default, changeset 066). Rolled back
-     * with the rest of the test.
+     * Turns the card-payment kill switch on (it is off by default, changeset 066).
+     *
+     * <p>The settings row is shared by every test. In an ordinary {@code @DatabaseTest} the
+     * change is rolled back with the test; in a test that commits
+     * ({@code @Transactional(propagation = NOT_SUPPORTED)}) it is not, so whoever turns it
+     * must put the old value back afterwards ({@link #cardPaymentsEnabled} before,
+     * {@link #setCardPayments} after) — see {@code FakeProviderFlowSupport}.
      */
     public void cardPaymentsOn() {
         setCardPayments(true);
@@ -101,7 +106,14 @@ public class TestData {
         setCardPayments(false);
     }
 
-    private void setCardPayments(boolean enabled) {
+    /** The switch as the shared settings row has it now. */
+    public boolean cardPaymentsEnabled() {
+        return settings.findAll().stream().findFirst()
+                .map(PlatformSettings::isCardPaymentsEnabled)
+                .orElse(false);
+    }
+
+    public void setCardPayments(boolean enabled) {
         PlatformSettings row = settings.findAll().stream().findFirst()
                 .orElseGet(() -> PlatformSettings.builder().build());
         row.setCardPaymentsEnabled(enabled);

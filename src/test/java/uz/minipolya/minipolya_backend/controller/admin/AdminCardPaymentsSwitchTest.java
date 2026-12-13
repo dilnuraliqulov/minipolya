@@ -44,6 +44,9 @@ class AdminCardPaymentsSwitchTest {
     void setUp() {
         User admin = data.admin("Switch Admin");
         adminToken = data.bearer(admin);
+        // The settings row is shared by the whole suite: start every test from a known state
+        // rather than from whatever an earlier class left. Rolled back with the test.
+        data.cardPaymentsOff();
     }
 
     // ---- the migration ----
@@ -56,8 +59,12 @@ class AdminCardPaymentsSwitchTest {
         assertThat(column.get("data_type")).isEqualTo("boolean");
         assertThat(column.get("is_nullable")).isEqualTo("NO");
         assertThat(String.valueOf(column.get("column_default"))).isEqualTo("false");
-        // The seeded row took the default: card payments start switched off.
-        assertThat(jdbc.queryForObject("SELECT card_payments_enabled FROM platform_settings", Boolean.class))
+        // The migration's default, not the shared row's current value: a row written without
+        // the column gets false. (Delete + insert, rolled back with the test; every other
+        // column of the table has a default too.)
+        jdbc.update("DELETE FROM platform_settings");
+        assertThat(jdbc.queryForObject(
+                "INSERT INTO platform_settings DEFAULT VALUES RETURNING card_payments_enabled", Boolean.class))
                 .isFalse();
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM databasechangelog WHERE id = '066-card-payments-enabled'", Integer.class))
