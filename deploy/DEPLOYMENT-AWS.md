@@ -1151,14 +1151,20 @@ pgcrypto is already there — Liquibase changeset 027 created it.
 
 ### Create it
 
-Open psql **inside** the postgres container — no client on the host, no published port:
+Open psql **inside** the postgres container — no client on the host, no published port.
+The role and database are the `POSTGRES_USER` and `POSTGRES_DB` of your `.env`; the
+container already has both in its environment, so let it fill them in (single quotes: the
+host shell must not expand them):
 
 ```bash
 cd ~/minipolya/minipolyaBackend/deploy
-docker compose exec postgres psql -U minipolya -d minipolya
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-At the `minipolya=#` prompt, paste these three lines:
+(The commands elsewhere in this guide spell them `-U minipolya -d minipolya`, the values of
+the example `.env`. If yours differ, use the `sh -c '… "$POSTGRES_USER" …'` form above.)
+
+At the `<database>=#` prompt, paste these three lines:
 
 ```sql
 \set HISTFILE /dev/null

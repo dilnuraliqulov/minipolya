@@ -1,6 +1,7 @@
 package uz.minipolya.minipolya_backend.provider.fake;
 
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,18 +76,37 @@ abstract class FakeProviderFlowSupport {
 
     protected User owner;
     protected Stadium stadium;
+    /** The switch as this test found it, put back afterwards (see {@link #restoreCardPayments}). */
+    private boolean cardPaymentsBefore;
 
     @BeforeEach
     void setUp() {
+        cardPaymentsBefore = data.cardPaymentsEnabled();
         owner = data.owner("Flow Owner");
         stadium = data.stadium(owner, "Flow Arena");
         stadium.setMinBookingAmount(5_000_000L);
         stadiums.save(stadium);
         legalDetails.save(OwnerLegalDetails.builder()
                 .userId(owner.getId())
+                .legalType(OwnerLegalDetails.LegalType.YATT)
+                .tin("123456789")
                 .atmosContractStatus(OwnerLegalDetails.ContractStatus.SIGNED)
                 .atmosRecipientId("rcp-flow-owner")
                 .build());
+        // The kill switch is off by default (changeset 066); these flows pay by card.
+        data.cardPaymentsOn();
+    }
+
+    /**
+     * Puts the shared switch back as it was. Rolled back anyway in an ordinary
+     * {@code @DatabaseTest}, but the race tests run without a test transaction
+     * ({@code NOT_SUPPORTED}) and commit: without this the row stays {@code true} for every
+     * test class that runs after them. JUnit runs this after the subclass's own
+     * {@code @AfterEach} clean-up.
+     */
+    @AfterEach
+    void restoreCardPayments() {
+        data.setCardPayments(cardPaymentsBefore);
     }
 
     // ---- helpers ----

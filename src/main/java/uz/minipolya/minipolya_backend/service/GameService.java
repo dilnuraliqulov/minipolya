@@ -141,6 +141,9 @@ public class GameService {
             if (request.getTeamAId() == null) {
                 throw new BadRequestException("teamAId is required for a team_vs_team game");
             }
+            // A team game holds card money as it is created: card payments on and the owner
+            // able to be paid, else 409 — before the team is locked or any row is written.
+            savedCardService.requireNewCardPayment(stadium, creator.getLanguage());
             // Locked until this game commits: parallel creates by one team run one at a time,
             // and createWaitingGame refuses the second (one game per team per hour).
             // A lock not granted in time: another request is putting this team into a game.
@@ -348,6 +351,9 @@ public class GameService {
      */
     @Transactional
     public PaymentInitResponse payForGameByCard(UUID gameId, UUID userId, UUID cardId) {
+        Game game = requireGame(gameId);
+        String language = userRepository.findById(userId).map(User::getLanguage).orElse(null);
+        savedCardService.requireNewCardPayment(game.getStadium(), language);
         SavedCard card = savedCardService.requireOwnedCard(userId, cardId);
         Payment payment = paymentService.chargeGameShare(gameId, userId, card);
         if (payment.getStatus() == Payment.Status.FAILED) {

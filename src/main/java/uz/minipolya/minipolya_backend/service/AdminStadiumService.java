@@ -106,6 +106,7 @@ public class AdminStadiumService {
                 .stadium(detail)
                 .photoUrl(row.getPhotoUrl())
                 .ownerContractStatus(row.getOwnerContractStatus())
+                .ownerPayoutReady(row.getOwnerPayoutReady())
                 .cancellationHours(stadium.getCancellationHours())
                 .averageRating(row.getAverageRating())
                 .reviewCount(row.getReviewCount())
@@ -228,7 +229,7 @@ public class AdminStadiumService {
         Map<UUID, String> firstPhoto = stadiumRepository.findPhotosByStadiumIds(ids).stream()
                 .collect(Collectors.toMap(p -> p.getStadium().getId(), StadiumPhoto::getUrl, (first, later) -> first));
         CardPricing pricing = cardPricing.snapshot();
-        Map<UUID, OwnerLegalDetails.ContractStatus> contracts = ownerLegalDetailsService.contractStatuses(
+        Map<UUID, OwnerLegalDetails> legal = ownerLegalDetailsService.detailsOf(
                 stadiums.stream().map(s -> s.getOwner().getId()).collect(Collectors.toSet()));
 
         return stadiums.stream().map(stadium -> {
@@ -239,8 +240,10 @@ public class AdminStadiumService {
             response.setTotalBookings(bookings.getOrDefault(stadium.getId(), 0L).intValue());
             response.setTotalRevenue(revenue.getOrDefault(stadium.getId(), Revenue.ZERO).appRevenue());
             response.setPhotoUrl(firstPhoto.get(stadium.getId()));
-            response.setOwnerContractStatus(contracts.getOrDefault(
-                    stadium.getOwner().getId(), OwnerLegalDetails.ContractStatus.NONE));
+            OwnerLegalDetails ownerDetails = legal.get(stadium.getOwner().getId());
+            response.setOwnerContractStatus(ownerDetails == null
+                    ? OwnerLegalDetails.ContractStatus.NONE : ownerDetails.getAtmosContractStatus());
+            response.setOwnerPayoutReady(ownerDetails != null && ownerDetails.canReceivePayouts());
             if (stadium.getPricePerHour() != null) {
                 long playerPrice = pricing.playerAmount(stadium.getPricePerHour());
                 response.setPlayerPrice(playerPrice);

@@ -31,6 +31,7 @@ otherwise), plus `POST /api/admin/settings/preview`.
 | `casual_game_service_fee` | `casualGameServiceFee` | 0 | Per player on a friends game |
 | `card_fee_bps` | `cardFeeBps` | 150 (1.5 %) | What ATMOS takes **of each split**; it is *not* added to any price (0–1000) |
 | `default_min_booking_amount` | `defaultMinBookingAmount` | 5 000 000 tiyin (50 000 so'm) | **M** of every stadium without its own |
+| `card_payments_enabled` | `cardPaymentsEnabled` | **false** (changeset 066) | The card-payment kill switch: false refuses every new card payment and card binding with 409 `CARD_PAYMENTS_DISABLED`; also `PUT /api/admin/settings/card-payments`, and public at `GET /api/config`. See payments.md, "The card-payment switch and the owner gate" |
 | `payment_rounding_step` | — | (unused) | **Left in the table, unused** — no code reads it and the API no longer has it. Not dropped, so an application rollback needs no schema rollback. |
 
 - **Validation** (all-or-nothing, nothing is written when one value is refused): `S` and `F`

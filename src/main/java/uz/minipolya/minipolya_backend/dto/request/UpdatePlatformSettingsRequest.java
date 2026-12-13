@@ -42,4 +42,10 @@ public class UpdatePlatformSettingsRequest {
      * (There is no rounding step any more: an old client's {@code paymentRoundingStep} is ignored.)
      */
     private Long defaultMinBookingAmount;
+
+    /**
+     * The card-payment kill switch: false refuses every new card payment and card binding
+     * with 409 {@code CARD_PAYMENTS_DISABLED}; payments already under way still finish.
+     */
+    private Boolean cardPaymentsEnabled;
 }

@@ -20,6 +20,7 @@ public interface AdminStadiumMapper {
     @Mapping(target = "ownerReceives", ignore = true)
     @Mapping(target = "atmosFee", ignore = true)
     @Mapping(target = "ownerContractStatus", ignore = true)
+    @Mapping(target = "ownerPayoutReady", ignore = true)
     @Mapping(target = "averageRating", ignore = true)
     @Mapping(target = "reviewCount", ignore = true)
     @Mapping(target = "totalBookings", ignore = true)

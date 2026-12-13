@@ -37,9 +37,11 @@ Conventions every list follows:
 | `POST /api/admin/payments/{id}/retry-refund` | a `failed` refund, tried again (see "Failed refunds") |
 | `POST /api/admin/payments/{id}/mark-refunded` | `{ reason }` 10–500 chars: a `failed` refund returned outside the platform |
 | `POST /api/admin/payments/{id}/resolve-review` | `{ outcome, reason }`: a `needs_review` hold (its capture or give-back had no clear answer from ATMOS) settled by hand after checking it at ATMOS — `outcome` `captured` / `released` / `refunded` (the last writes the refund row, marked returned by hand); `reason` 10–500 chars. 400 "outcome must be one of captured, released, refunded", "Only a payment that needs review can be resolved". Audited `PAYMENT_REVIEW_RESOLVED`. Answers the payment detail, "Payment resolved" (see payments.md, "Reconciliation") |
-| `GET /api/admin/stadiums` | every status. Filters `status` (incl. `rejected`), `search`, `district`, `format`, `ownerId`. Rows add `photoUrl`, `district`, `pricePerHour` (the owner's), `playerPrice`, `ownerReceives`, `atmosFee`, `ownerContractStatus`, `statusReason` |
+| `GET /api/admin/stadiums` | every status. Filters `status` (incl. `rejected`), `search`, `district`, `format`, `ownerId`. Rows add `photoUrl`, `district`, `pricePerHour` (the owner's), `playerPrice`, `ownerReceives`, `atmosFee`, `ownerContractStatus`, `ownerPayoutReady` (see "Owner legal details"; read in the same one query as the contract status), `statusReason` |
 | `GET /api/admin/stadiums/{id}` | the public detail mapping for **any** status, in the owner's prices (`pricePerHour`, `minBookingAmount`) with `playerPrice`, `playerMinBookingAmount`, `ownerReceives`, `atmosFee` + `pricingRules` (the same) + the list's figures |
-| `PUT /api/admin/stadiums/{id}/status` | `approved` (needs the owner's signed ATMOS contract, then ≥ 3 photos), `rejected` (only from pending, reason required), `blocked` (reason required), `pending` |
+| `GET` / `PUT /api/admin/settings` · `POST /api/admin/settings/preview` | the `platform_settings` row (fees, default minimum, `cardPaymentsEnabled`); a PUT changes only the fields sent and writes one `SETTINGS_CHANGED` entry naming each changed field — see [pricing.md](pricing.md) |
+| `GET` / `PUT /api/admin/settings/card-payments` | the card-payment kill switch alone: GET `{ cardPaymentsEnabled }`; PUT `{ enabled: bool }` (required, 400 without it) answers the whole settings row, "Card payments enabled" / "disabled"; audited `SETTINGS_CHANGED`, field `cardPaymentsEnabled`. See [payments.md](payments.md), "The card-payment switch" |
+| `PUT /api/admin/stadiums/{id}/status` | `approved` (needs the owner payout-ready — see "Owner legal details" — then ≥ 3 photos), `rejected` (only from pending, reason required), `blocked` (reason required), `pending` |
 | `PUT /api/admin/stadiums/{id}/booking-terms` | `{ minBookingAmount: Long\|null, cancellationHours: Integer }` — see "Cancellation Policy"; any status; answers the same detail as `GET /api/admin/stadiums/{id}` (which carries `landmark`, `amenities`, `photos`, `latitude` / `longitude`, `cancellationPolicy`, `cancellationHours`, `minBookingAmount`, `hours`) |
 | `PUT /api/admin/stadiums/{id}/hours` | `{ hours: { days: [{ dayOfWeek, closed, openTime, closeTime }] } }` — the whole week, agreed with the owner; any status, the row locked; the same rules as the owner's (see "Opening hours and the working day"); audited `STADIUM_HOURS_CHANGED`; answers the admin detail, "Opening hours updated" |
 | `GET` / `POST /api/admin/stadiums/{id}/notes` | admins' internal notes, newest first; `{ text }` 1–1000 chars. Never shown to owners or players |
@@ -102,8 +104,17 @@ as refunded"). `GET /api/admin/stats` counts them for the sidebar badge.
 `self_employed` — "tin must be 9 digits (or 14 for self-employed)"),
 `atmosContractStatus` (`none`, `pending`, `signed`) and `atmosRecipientId` (1–50 chars,
 required when signed, ignored otherwise). **This is the only place an owner's ATMOS
-recipient id is stored**; the payment split reads it from here. A stadium cannot be
-approved until its owner's contract is signed. Changes are audited
+recipient id is stored**; the payment split reads it from here.
+
+**Payout-ready** (`OwnerLegalDetails.canReceivePayouts`) means all four: a `legalType`, a
+`tin` valid for it (9 digits; 14 for `self_employed`), `atmosContractStatus = signed` and an
+`atmosRecipientId`. The admin views show it: `payoutReady` on
+`GET /api/admin/users/{id}/legal-details`, `ownerPayoutReady` on the admin stadium list and
+detail. A stadium cannot be approved until its owner is payout-ready (400 "The owner cannot
+receive payouts yet: legal form, a valid tax id and a signed ATMOS contract are required"),
+and **every new card payment on the owner's stadiums checks it again** — a contract moved
+back to `pending` after approval, or a tax id removed, answers 409 `OWNER_NOT_READY` before
+any row or provider call (see payments.md, "The card-payment switch"). Changes are audited
 (`OWNER_LEGAL_DETAILS_CHANGED`) with who made them (`updatedByName`). Rows moved from the
 old `users.atmos_recipient_id` by changeset 037 are `signed` with no legal type or tin
 until an admin fills them in.

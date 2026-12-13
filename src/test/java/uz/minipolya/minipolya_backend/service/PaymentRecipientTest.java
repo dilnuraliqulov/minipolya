@@ -79,7 +79,8 @@ class PaymentRecipientTest {
 
     private void ownerHas(OwnerLegalDetails.ContractStatus contract, String recipientId) {
         when(legalDetails.findById(OWNER_ID)).thenReturn(Optional.of(OwnerLegalDetails.builder()
-                .userId(OWNER_ID).atmosContractStatus(contract).atmosRecipientId(recipientId).build()));
+                .userId(OWNER_ID).legalType(OwnerLegalDetails.LegalType.YATT).tin("123456789")
+                .atmosContractStatus(contract).atmosRecipientId(recipientId).build()));
     }
 
     private ChargeRequest chargeSent() {

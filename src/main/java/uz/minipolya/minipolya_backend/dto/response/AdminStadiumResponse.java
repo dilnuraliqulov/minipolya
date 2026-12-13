@@ -34,6 +34,11 @@ public class AdminStadiumResponse {
     private Long atmosFee;
     /** The owner's ATMOS contract: none, pending or signed. Approval needs signed. */
     private OwnerLegalDetails.ContractStatus ownerContractStatus;
+    /**
+     * The owner can receive card payouts: legal form, a valid tax id, a signed contract and its
+     * recipient id. False stops new card payments on the stadium (409 OWNER_NOT_READY).
+     */
+    private Boolean ownerPayoutReady;
     private String ownerName;
     private UUID ownerId;
     private String status;

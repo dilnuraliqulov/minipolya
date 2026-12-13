@@ -154,10 +154,12 @@ class AdminOwnerLegalDetailsTest {
 
         setStatus(stadium, "approved")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("The owner's ATMOS contract is not signed"));
+                .andExpect(jsonPath("$.message").value(
+                        "The owner cannot receive payouts yet: legal form, a valid tax id and a signed ATMOS contract are required"));
         mvc.perform(get("/api/admin/stadiums/" + stadium.getId()).header("Authorization", adminToken))
                 .andExpect(jsonPath("$.data.status").value("pending"))
-                .andExpect(jsonPath("$.data.ownerContractStatus").value("none"));
+                .andExpect(jsonPath("$.data.ownerContractStatus").value("none"))
+                .andExpect(jsonPath("$.data.ownerPayoutReady").value(false));
 
         putDetails(owner.getId(), """
                 {"legalType":"mchj","tin":"301234567","atmosContractStatus":"pending"}""");

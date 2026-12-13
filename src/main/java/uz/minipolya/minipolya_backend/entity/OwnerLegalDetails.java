@@ -71,9 +71,26 @@ public class OwnerLegalDetails {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    /** Card payouts can go to this owner: the contract is signed and the recipient known. */
+    /**
+     * Card payouts can go to this owner: the legal form is set, the tax id is valid for it
+     * ({@link #isTinValid}), the ATMOS contract is signed and the recipient known. Approval
+     * needs this, and so does every new card payment on the owner's stadiums
+     * ({@code CardPaymentGate}): a contract moved back to pending stops them with 409
+     * {@code OWNER_NOT_READY}.
+     */
     public boolean canReceivePayouts() {
-        return atmosContractStatus == ContractStatus.SIGNED && atmosRecipientId != null;
+        return legalType != null
+                && isTinValid(legalType, tin)
+                && atmosContractStatus == ContractStatus.SIGNED
+                && atmosRecipientId != null && !atmosRecipientId.isBlank();
+    }
+
+    /** STIR: 9 digits; the self-employed's PINFL: 14 digits. Null of either is invalid. */
+    public static boolean isTinValid(LegalType legalType, String tin) {
+        if (legalType == null || tin == null) {
+            return false;
+        }
+        return tin.matches(legalType == LegalType.SELF_EMPLOYED ? "\\d{14}" : "\\d{9}");
     }
 
     @PrePersist

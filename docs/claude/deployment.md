@@ -188,6 +188,11 @@ forwarded headers — and then every admin shares one 20-attempt budget.
 
 ## After the first deploy
 
+On the Compose production server, follow environments.md's "First-time setup: production"
+steps 8–12 and its **Go-live checklist**: first admin, backups (off-server copy and a restore
+test), the ATMOS go-live check, the business setup — and `card_payments_enabled` stays
+`false` until fiscal receipts are verified with ATMOS.
+
 - Create the first admin with the SQL in "Admin accounts" and sign in. Passwords
   are changed only with the reset SQL there, never through the panel.
 - Point the Telegram bot webhook at `https://<domain>/webhooks/telegram` **with the

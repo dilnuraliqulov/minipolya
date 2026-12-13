@@ -56,6 +56,9 @@ public class SecurityConfig {
                         // Which build is answering: commit, build time, environment — nothing secret
                         // (VersionController). The auto-update script and the frontend read it.
                         .requestMatchers(HttpMethod.GET, "/api/version").permitAll()
+                        // What the Mini App needs before sign-in: whether card payments are on
+                        // (ConfigController). No money figure, nothing per user.
+                        .requestMatchers(HttpMethod.GET, "/api/config").permitAll()
                         // Dev-only tools (the fake payments view): no JWT, but they exist only under
                         // the dev profile and answer 404 without X-Dev-Login-Key (DevLoginKeyInterceptor).
                         .requestMatchers(HttpMethod.GET, "/api/dev/**").permitAll()

@@ -49,6 +49,8 @@ class SavedCardServiceTest {
     private UserRepository userRepository;
     private PaymentProvider paymentProvider;
     private SavedCardService service;
+    private PlatformSettingsService settings;
+    private uz.minipolya.minipolya_backend.repository.OwnerLegalDetailsRepository legalDetails;
     private User user;
 
     @BeforeEach
@@ -57,7 +59,10 @@ class SavedCardServiceTest {
         userRepository = mock(UserRepository.class);
         paymentProvider = mock(PaymentProvider.class);
         SavedCardMapper mapper = new SavedCardMapperImpl();
-        service = new SavedCardService(repository, userRepository, paymentProvider, mapper);
+        settings = mock(PlatformSettingsService.class);
+        when(settings.cardPaymentsEnabled()).thenReturn(true);
+        legalDetails = mock(uz.minipolya.minipolya_backend.repository.OwnerLegalDetailsRepository.class);
+        service = new SavedCardService(repository, userRepository, paymentProvider, mapper, settings, legalDetails);
 
         user = User.builder().id(USER_ID).name("Player").build();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));

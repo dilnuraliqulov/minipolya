@@ -28,5 +28,7 @@ public class PlatformSettingsResponse {
     private int cardFeeBps;
     /** Tiyin (owner's terms): the minimum booking amount of every stadium without its own. */
     private long defaultMinBookingAmount;
+    /** The card-payment kill switch: false = no new card payment or card binding starts. */
+    private boolean cardPaymentsEnabled;
     private OffsetDateTime updatedAt;
 }

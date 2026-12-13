@@ -93,6 +93,15 @@ public class PlatformSettings {
     @Column(name = "default_min_booking_amount", nullable = false)
     private long defaultMinBookingAmount = DEFAULT_MIN_BOOKING_AMOUNT;
 
+    /**
+     * The card-payment kill switch (changeset 066). While false no new card money starts —
+     * see {@code CardPaymentGate}; payments already under way still finish. Off by default:
+     * it is turned on only once fiscal receipts are verified with ATMOS.
+     */
+    @Builder.Default
+    @Column(name = "card_payments_enabled", nullable = false)
+    private boolean cardPaymentsEnabled = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
