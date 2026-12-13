@@ -26,7 +26,8 @@ import java.util.UUID;
  * Reads and updates the single {@code platform_settings} row. Every money rule
  * that is not per-stadium lives here: the service fee S on an ordinary booking, the
  * per-team fee F on a team game, the per-player service fee on a casual game, the
- * card fee ATMOS takes of each split, and the default minimum. Admins only
+ * card fee ATMOS takes of each split, the default minimum, and the card-payment kill
+ * switch ({@code card_payments_enabled}). Admins only
  * ({@code /api/admin/**}); a change applies to new bookings and games only: every
  * existing one keeps the fee frozen on it.
  *
@@ -58,6 +59,23 @@ public class PlatformSettingsService {
         return repository.findAll().stream()
                 .findFirst()
                 .orElseGet(() -> repository.save(PlatformSettings.builder().build()));
+    }
+
+    /** Whether new card payments may start now (the kill switch, changeset 066). */
+    @Transactional(readOnly = true)
+    public boolean cardPaymentsEnabled() {
+        return repository.findAll().stream().findFirst()
+                .map(PlatformSettings::isCardPaymentsEnabled)
+                .orElse(false);
+    }
+
+    /**
+     * Turns the card-payment kill switch on or off — the same audited update as every other
+     * setting ({@code SETTINGS_CHANGED}, field {@code cardPaymentsEnabled}).
+     */
+    @Transactional
+    public PlatformSettingsResponse setCardPaymentsEnabled(boolean enabled, UUID adminUserId) {
+        return update(UpdatePlatformSettingsRequest.builder().cardPaymentsEnabled(enabled).build(), adminUserId);
     }
 
     @Transactional
@@ -95,6 +113,12 @@ public class PlatformSettingsService {
         if (defaultMinimum != null && defaultMinimum != settings.getDefaultMinBookingAmount()) {
             audit.change("defaultMinBookingAmount", settings.getDefaultMinBookingAmount(), defaultMinimum);
             settings.setDefaultMinBookingAmount(defaultMinimum);
+        }
+
+        Boolean cardPayments = request.getCardPaymentsEnabled();
+        if (cardPayments != null && cardPayments != settings.isCardPaymentsEnabled()) {
+            audit.change("cardPaymentsEnabled", settings.isCardPaymentsEnabled(), cardPayments);
+            settings.setCardPaymentsEnabled(cardPayments);
         }
 
         if (audit.getChanges().isEmpty()) {

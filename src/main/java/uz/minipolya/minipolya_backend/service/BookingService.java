@@ -117,6 +117,10 @@ public class BookingService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
+        // Card payments on, and the owner able to be paid: refused (409) before the booking
+        // row exists, so no pending booking is left behind with nothing to do but expire.
+        savedCardService.requireNewCardPayment(stadium, user.getLanguage());
+
         Booking booking = Booking.builder()
                 .stadium(stadium)
                 .user(user)
@@ -194,6 +198,7 @@ public class BookingService {
         if (booking.getUser() == null || !booking.getUser().getId().equals(userId)) {
             throw new ForbiddenException("This booking does not belong to you");
         }
+        savedCardService.requireNewCardPayment(booking.getStadium(), booking.getUser().getLanguage());
         if (!"pending".equals(booking.getStatus())) {
             throw new BookingPaymentConflictException(BookingPaymentConflictException.NOT_PENDING,
                     "This booking is not awaiting payment");
@@ -265,6 +270,7 @@ public class BookingService {
                     "A payment for this booking is being processed");
         }
 
+        savedCardService.requireNewCardPayment(booking.getStadium(), booking.getUser().getLanguage());
         long remainder = cardPricing.remainingForPlayer(booking);
         SavedCard card = savedCardService.requireOwnedCard(userId, cardId);
         long paidBefore = booking.getPaidAmount() == null ? 0L : booking.getPaidAmount();

@@ -223,6 +223,9 @@ public class TeamGameService {
         if (OffsetDateTime.now(ZoneOffset.UTC).isAfter(opponentDeadline(game))) {
             throw new BadRequestException(TOO_LATE_TO_JOIN);
         }
+        // Before step 0: no joining row, no booking, no payment row when card payments are off
+        // or the owner cannot be paid. A join already under way (resumeJoin) is not stopped.
+        savedCardService.requireNewCardPayment(game.getStadium(), leader.getLanguage());
         SavedCard card = savedCardService.requireOwnedCard(leader.getId(), cardId);
 
         // Step 0, committed before any money moves: the joining team (JOINING), the slot
@@ -796,6 +799,8 @@ public class TeamGameService {
                     "A payment of this team's remainder is being processed");
         }
 
+        savedCardService.requireNewCardPayment(game.getStadium(),
+                team.getLeader() == null ? null : team.getLeader().getLanguage());
         SavedCard card = savedCardService.requireOwnedCard(userId, cardId);
         Payment payment = paymentService.chargeForTeamGame(team, card, Payment.PaymentType.REMAINDER);
         if (payment.getStatus() == Payment.Status.FAILED) {

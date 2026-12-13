@@ -283,6 +283,22 @@ create the production bot in @BotFather and its Mini App (`/newapp`, URL
 `https://<domain>`); ask ATMOS to allow the VPS IP and get the production credentials;
 a Yandex Maps key restricted to `https://<domain>`.
 
+**0a. GitHub `production` and the first release, `v1.0.0`** — so there is a `prod` image to
+pull in step 6. Once per repository, **backend first, then frontend**:
+
+1. Do "What has to be set up by hand on GitHub" below, steps 1–6, in this repository: the
+   `production` environment with you as required reviewer and deployment refs `v*` + `main`.
+2. Staging runs the commit you mean to ship and passes the "Release checklist" below.
+3. Release it: `gh release create v1.0.0 --target <sha staging runs> --generate-notes`
+   (or GitHub → Releases → *Draft a new release*).
+4. Actions → **Release** → *Review deployments* → approve `production`. When it is green,
+   `ghcr.io/dilnuraliqulov/minipolya-backend:v1.0.0` and `:prod` exist.
+5. The same in `minipolyaFrontend`: its environments and packages, then `v1.0.0` → approve →
+   `minipolya-web:v1.0.0` and `:prod`.
+6. Check both tags exist before going on (step 6 pulls `prod`):
+   `docker manifest inspect ghcr.io/dilnuraliqulov/minipolya-backend:prod >/dev/null && echo OK`
+   (after the ghcr login of step 3a, if the packages are private).
+
 **1. SSH key only.** In the OVH panel install your public key; then:
 
 ```bash
@@ -312,8 +328,20 @@ ufw does **not** filter ports Docker publishes — which is why only Caddy publi
 443) and postgres/backend never do.
 
 **3. Docker** — the official repository, as in DEPLOYMENT-AWS.md §4.3, then
-`sudo usermod -aG docker ubuntu` and log in again. If the packages are private:
-`docker login ghcr.io -u dilnuraliqulov` (classic PAT, `read:packages` only).
+`sudo usermod -aG docker ubuntu` and log in again.
+
+**3a. ghcr.io login — only if the packages are private** (GitHub step 5 below; a public
+package needs no login, skip this). Create a **classic** PAT with **only** `read:packages`
+(fine-grained tokens do not cover ghcr.io), then on the server:
+
+```bash
+docker login ghcr.io -u dilnuraliqulov --password-stdin   # paste the PAT, then Enter, Ctrl-D
+docker pull ghcr.io/dilnuraliqulov/minipolya-backend:prod  # proves the login works
+```
+
+`--password-stdin` keeps the token off the command line and out of shell history. Docker
+keeps it in `~/.docker/config.json` (mode 600); auto-update pulls with it from then on. When
+the PAT expires, pulls fail and `auto-update.log` says so — log in again with a new one.
 
 **4. The deploy files** — a read-only deploy key and a sparse checkout (only `deploy/`):
 
@@ -365,13 +393,90 @@ If the backend refuses to start it says which setting is missing or wrong
 `getWebhookInfo` should show `"url":"https://<domain>/webhooks/telegram"` and no
 `last_error_message`. Send `/start` to the bot.
 
-**8. The first admin** (DEPLOYMENT-AWS.md §8), **backups** (the cron line of §12, and copy
-`~/minipolya/backups` off the server regularly), **the timer**:
+**8. The first admin.** There is no API for it (and must never be one) — SQL only, inside
+the postgres container. The container already has `POSTGRES_USER` and `POSTGRES_DB` from
+`.env` in its environment, so nothing is typed from `.env` and the host needs no access to it:
+
+```bash
+cd ~/minipolya/minipolyaBackend/deploy
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+At the psql prompt (the password is typed only here, never at the shell):
+
+```sql
+\set HISTFILE /dev/null
+INSERT INTO users (username, name, password_hash, is_admin)
+VALUES ('<username>', '<Full Name>', crypt('<a long unique password>', gen_salt('bf', 12)), true);
+SELECT username, is_admin, password_hash IS NOT NULL AS has_password FROM users WHERE is_admin;
+\q
+```
+
+Then `history -c && history -w`, and sign in to the admin panel. Password rules, resets and
+why `\prompt` is not used: DEPLOYMENT-AWS.md §8, [users-and-auth.md](users-and-auth.md).
+
+**9. The timer** (auto-update; it also takes a backup before every update):
 
 ```bash
 sudo cp systemd/minipolya-update.service systemd/minipolya-update.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now minipolya-update.timer
 ```
+
+**10. Backups.** `backup.sh` keeps 14 days of `pg_dump`s **on this server only**. Install the
+nightly cron line (DEPLOYMENT-AWS.md §12, "Install the nightly job"), run it once by hand,
+then:
+
+- [ ] **TODO — off-server copy (not automated yet).** A backup only on the server it backs
+      up is not a backup. Until a scheduled copy exists (e.g. `rclone` to object storage, or
+      a nightly `scp` pull from another machine), copy `~/minipolya/backups/*.sql.gz` **and**
+      the uploads volume (stadium photos) off the server at least weekly, by hand
+      (DEPLOYMENT-AWS.md §12, "Copy a backup to your PC"). Note the date of the last copy.
+- [ ] **TODO — restore test (do it once before go-live, then after every schema-heavy
+      release).** Restore the newest dump into a throwaway database and compare counts
+      (DEPLOYMENT-AWS.md §12, "Practise it once"); with this server's names:
+
+      ```bash
+      BACKUP=$(ls -t ~/minipolya/backups/minipolya-*.sql.gz | head -1) && echo "$BACKUP"
+      docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" restore_test'
+      gunzip -c "$BACKUP" | docker compose exec -T postgres sh -c \
+        'psql -U "$POSTGRES_USER" -d restore_test -q -v ON_ERROR_STOP=1'
+      docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d restore_test -c "SELECT count(*) FROM users"'
+      docker compose exec postgres sh -c 'dropdb -U "$POSTGRES_USER" restore_test'
+      ```
+
+**11. ATMOS go-live check.** Card payments stay **off** through all of this
+(`card_payments_enabled = false`, the default of changeset 066 — see step 12).
+
+1. The startup log names production and fiscal receipts:
+   `docker compose logs backend | grep 'AtmosPaymentProvider is active'` must show
+   `environment=production` **and** `receipts=true`. `receipts=false` means
+   `ATMOS_OFD_CODE_RENTAL` / `ATMOS_OFD_CODE_SERVICE` are not both set — fix `.env` first.
+2. `./atmos-smoke.sh` — on production it refuses unless told, because it really charges:
+   `ATMOS_SMOKE_ALLOW_PRODUCTION=yes ./atmos-smoke.sh` (one 500 so'm payment, reversed; the
+   money goes to our own store). Every step must print OK.
+3. **One small real payment and its refund through the app**: on a stadium of a test owner
+   with signed legal details (step 12), turn card payments on for a few minutes
+   (`PUT /api/admin/settings/card-payments {"enabled":true}`), book with a real card, check
+   the booking is confirmed and **the fiscal receipt arrived** (the payment's `ofdUrl` in the
+   admin panel opens a receipt), cancel inside the free window, check the refund row and
+   the money back on the card — then turn card payments **off** again.
+4. Confirm with ATMOS in writing that the receipts are correct (IKPU codes, the split
+   between pitch rental and service fee). Until then card payments stay off.
+
+**12. Business setup** (admin panel, before any stadium goes live):
+
+- **Fees**: Sozlamalar (`PUT /api/admin/settings`) — `bookingServiceFee` (S),
+  `teamGamePlatformFee` (F), `defaultMinBookingAmount`, `cardFeeBps` (what ATMOS takes, for
+  the owners' figures). Changes apply to new bookings only ([pricing.md](pricing.md)).
+- **Owners' legal details** (`PUT /api/admin/users/{id}/legal-details`): legal type, a valid
+  tax id (STIR 9 digits; PINFL 14 for the self-employed), contract `signed` and the ATMOS
+  recipient id. Until all four are in place the owner is not payout-ready
+  (`payoutReady` / `ownerPayoutReady: false`): approval is refused and every new card
+  payment on their stadiums answers 409 `OWNER_NOT_READY`.
+- **Approvals**: approve each stadium (three photos, a payout-ready owner).
+- **Card payments**: `card_payments_enabled` stays **false** until step 11.4 is done. Then
+  turn it on: `PUT /api/admin/settings/card-payments {"enabled":true}` (audited).
+  `GET /api/config` shows the Mini App the same flag.
 
 ## How to release
 
@@ -420,6 +525,23 @@ systemctl list-timers minipolya-update.timer
 git -C ~/minipolya/minipolyaBackend log -1 --oneline   # the deploy files' commit
 ```
 
+## Go-live checklist (production, once)
+
+- [ ] GitHub `production` set up and `v1.0.0` released and approved — backend, then
+      frontend (step 0a).
+- [ ] ghcr login on the server if the packages are private (step 3a).
+- [ ] First admin created with SQL and signed in (step 8).
+- [ ] Nightly backup installed; **an off-server copy made** and **a restore tested**
+      (step 10 — both still manual TODOs).
+- [ ] ATMOS go-live check passed: `environment=production receipts=true` in the log,
+      `atmos-smoke.sh` OK, one small real payment + refund through the app (step 11).
+- [ ] Fees set, owners' legal details complete (`payoutReady: true`), stadiums approved
+      (step 12).
+- [ ] **`card_payments_enabled` stays `false` until fiscal receipts are verified with
+      ATMOS** (step 11.4). Only then turn it on; with it off, players can browse but every
+      card payment and card binding answers 409 `CARD_PAYMENTS_DISABLED`, and owners'
+      walk-in bookings keep working.
+
 ## Release checklist
 
 On **staging**, with the commit you are about to tag:
@@ -431,6 +553,9 @@ On **staging**, with the commit you are about to tag:
       panel shows the payment and the refund row.
 - [ ] A **team game**: create (hold), join with a second account, confirm or cancel it.
 - [ ] The admin panel: sign in, Sozlamalar shows `ATMOS (sandbox)`.
+- [ ] Card payments are **on** on staging (`GET /api/config` → `cardPaymentsEnabled: true`;
+      changeset 066 starts them off on every database, staging included). On **prod**, leave
+      the switch as it is — a release never turns it on.
 - [ ] **New changesets** in this release? Run their check queries on staging
       (e.g. `deploy/check-*.sql`) and read the startup log for Liquibase errors; think through
       what the previous version does on the new schema (the rollback).

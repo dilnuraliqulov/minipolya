@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -39,8 +38,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OwnerLegalDetailsService {
 
-    private static final Pattern NINE_DIGITS = Pattern.compile("\\d{9}");
-    private static final Pattern FOURTEEN_DIGITS = Pattern.compile("\\d{14}");
     /**
      * An ATMOS recipient (store) id is a number — ours on the sandbox is 11299. Up to 20
      * digits, well past any store id ATMOS has shown. A typo here is a 502 on every card
@@ -81,8 +78,7 @@ public class OwnerLegalDetailsService {
         LegalType legalType = parse(request.getLegalType(), LegalType::fromValue,
                 "legalType must be one of yatt, mchj, self_employed");
         String tin = request.getTin() == null ? "" : request.getTin().trim();
-        Pattern tinFormat = legalType == LegalType.SELF_EMPLOYED ? FOURTEEN_DIGITS : NINE_DIGITS;
-        if (!tinFormat.matcher(tin).matches()) {
+        if (!OwnerLegalDetails.isTinValid(legalType, tin)) {
             throw new BadRequestException("tin must be 9 digits (or 14 for self-employed)");
         }
         ContractStatus contract = parse(request.getAtmosContractStatus(), ContractStatus::fromValue,
@@ -121,22 +117,27 @@ public class OwnerLegalDetailsService {
         return mapper.toResponse(saved);
     }
 
-    /** Each user's contract status; a user with no row is {@code none}. */
+    /**
+     * Each user's legal details row, in one query; a user with no row is absent (contract
+     * {@code none}, not payout-ready).
+     */
     @Transactional(readOnly = true)
-    public Map<UUID, ContractStatus> contractStatuses(Collection<UUID> userIds) {
+    public Map<UUID, OwnerLegalDetails> detailsOf(Collection<UUID> userIds) {
         return repository.findAllById(userIds).stream()
-                .collect(Collectors.toMap(OwnerLegalDetails::getUserId, OwnerLegalDetails::getAtmosContractStatus));
+                .collect(Collectors.toMap(OwnerLegalDetails::getUserId, d -> d));
     }
 
     /**
-     * Approving a stadium needs its owner able to receive card payouts: a signed ATMOS
-     * contract and a recipient id. 400 otherwise, whatever the client checked.
+     * Approving a stadium needs its owner able to receive card payouts
+     * ({@link OwnerLegalDetails#canReceivePayouts}): legal form, a valid tax id, a signed
+     * ATMOS contract and a recipient id. 400 otherwise, whatever the client checked.
      */
     @Transactional(readOnly = true)
     public void requireSignedContract(UUID ownerId) {
-        boolean signed = repository.findById(ownerId).map(OwnerLegalDetails::canReceivePayouts).orElse(false);
-        if (!signed) {
-            throw new BadRequestException("The owner's ATMOS contract is not signed");
+        boolean ready = repository.findById(ownerId).map(OwnerLegalDetails::canReceivePayouts).orElse(false);
+        if (!ready) {
+            throw new BadRequestException(
+                    "The owner cannot receive payouts yet: legal form, a valid tax id and a signed ATMOS contract are required");
         }
     }
 

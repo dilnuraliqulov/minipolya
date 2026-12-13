@@ -84,9 +84,13 @@ abstract class FakeProviderFlowSupport {
         stadiums.save(stadium);
         legalDetails.save(OwnerLegalDetails.builder()
                 .userId(owner.getId())
+                .legalType(OwnerLegalDetails.LegalType.YATT)
+                .tin("123456789")
                 .atmosContractStatus(OwnerLegalDetails.ContractStatus.SIGNED)
                 .atmosRecipientId("rcp-flow-owner")
                 .build());
+        // The kill switch is off by default (changeset 066); these flows pay by card.
+        data.cardPaymentsOn();
     }
 
     // ---- helpers ----

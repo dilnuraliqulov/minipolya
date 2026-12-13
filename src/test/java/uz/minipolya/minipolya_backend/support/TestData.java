@@ -6,6 +6,8 @@ import uz.minipolya.minipolya_backend.entity.Booking;
 import uz.minipolya.minipolya_backend.entity.Game;
 import uz.minipolya.minipolya_backend.entity.GameParticipant;
 import uz.minipolya.minipolya_backend.entity.GameTeam;
+import uz.minipolya.minipolya_backend.entity.OwnerLegalDetails;
+import uz.minipolya.minipolya_backend.entity.PlatformSettings;
 import uz.minipolya.minipolya_backend.entity.Payment;
 import uz.minipolya.minipolya_backend.entity.Stadium;
 import uz.minipolya.minipolya_backend.entity.Team;
@@ -14,6 +16,8 @@ import uz.minipolya.minipolya_backend.repository.BookingRepository;
 import uz.minipolya.minipolya_backend.repository.GameParticipantRepository;
 import uz.minipolya.minipolya_backend.repository.GameRepository;
 import uz.minipolya.minipolya_backend.repository.GameTeamRepository;
+import uz.minipolya.minipolya_backend.repository.OwnerLegalDetailsRepository;
+import uz.minipolya.minipolya_backend.repository.PlatformSettingsRepository;
 import uz.minipolya.minipolya_backend.repository.PaymentRepository;
 import uz.minipolya.minipolya_backend.repository.StadiumRepository;
 import uz.minipolya.minipolya_backend.repository.TeamRepository;
@@ -41,10 +45,15 @@ public class TestData {
     private final GameParticipantRepository participants;
     private final TeamRepository teams;
     private final JwtProvider jwtProvider;
+    private final PlatformSettingsRepository settings;
+    private final OwnerLegalDetailsRepository legalDetails;
 
     public TestData(UserRepository users, StadiumRepository stadiums, BookingRepository bookings,
                     PaymentRepository payments, GameRepository games, GameTeamRepository gameTeams,
-                    GameParticipantRepository participants, TeamRepository teams, JwtProvider jwtProvider) {
+                    GameParticipantRepository participants, TeamRepository teams, JwtProvider jwtProvider,
+                    PlatformSettingsRepository settings, OwnerLegalDetailsRepository legalDetails) {
+        this.settings = settings;
+        this.legalDetails = legalDetails;
         this.users = users;
         this.stadiums = stadiums;
         this.bookings = bookings;
@@ -78,6 +87,36 @@ public class TestData {
         User user = user(name);
         user.setOwner(true);
         return users.save(user);
+    }
+
+    /**
+     * Turns the card-payment kill switch on (it is off by default, changeset 066). Rolled back
+     * with the rest of the test.
+     */
+    public void cardPaymentsOn() {
+        setCardPayments(true);
+    }
+
+    public void cardPaymentsOff() {
+        setCardPayments(false);
+    }
+
+    private void setCardPayments(boolean enabled) {
+        PlatformSettings row = settings.findAll().stream().findFirst()
+                .orElseGet(() -> PlatformSettings.builder().build());
+        row.setCardPaymentsEnabled(enabled);
+        settings.saveAndFlush(row);
+    }
+
+    /** The owner can receive card payouts: YaTT, a 9-digit STIR, a signed contract and a recipient. */
+    public OwnerLegalDetails payoutReady(User owner) {
+        return legalDetails.saveAndFlush(OwnerLegalDetails.builder()
+                .userId(owner.getId())
+                .legalType(OwnerLegalDetails.LegalType.YATT)
+                .tin("123456789")
+                .atmosContractStatus(OwnerLegalDetails.ContractStatus.SIGNED)
+                .atmosRecipientId("11299")
+                .build());
     }
 
     /** {@code Authorization} header value for this user. */

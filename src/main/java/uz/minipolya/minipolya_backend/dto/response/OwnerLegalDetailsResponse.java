@@ -25,6 +25,12 @@ public class OwnerLegalDetailsResponse {
     private String tin;
     private OwnerLegalDetails.ContractStatus atmosContractStatus;
     private String atmosRecipientId;
+    /**
+     * Card payouts can go to this owner ({@code OwnerLegalDetails.canReceivePayouts}): legal
+     * form, a valid tax id, a signed contract and its recipient id. False stops new card
+     * payments on the owner's stadiums with 409 {@code OWNER_NOT_READY}.
+     */
+    private Boolean payoutReady;
     private OffsetDateTime updatedAt;
     private String updatedByName;
 }

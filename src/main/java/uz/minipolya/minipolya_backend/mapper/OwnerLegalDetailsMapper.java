@@ -9,6 +9,7 @@ import uz.minipolya.minipolya_backend.entity.OwnerLegalDetails;
 @Mapper(componentModel = "spring")
 public interface OwnerLegalDetailsMapper {
 
+    @Mapping(target = "payoutReady", expression = "java(details.canReceivePayouts())")
     OwnerLegalDetailsResponse toResponse(OwnerLegalDetails details);
 
     /** The owner's own view: legal form and contract status only, no tax or recipient id. */

@@ -6,6 +6,42 @@
 
 ## Payments
 
+### The card-payment switch and the owner gate
+
+`platform_settings.card_payments_enabled` (changeset 066, **default false**) is the kill
+switch for card money. Admins turn it with `PUT /api/admin/settings/card-payments`
+(`{ enabled }`, audited `SETTINGS_CHANGED`) or the general `PUT /api/admin/settings`; the
+Mini App reads it, without signing in, from `GET /api/config` → `cardPaymentsEnabled`.
+**It stays false on production until fiscal receipts are verified with ATMOS**
+(environments.md, step 11 and the go-live checklist).
+
+The gate is `SavedCardService.requireNewCardPayment(stadium, language)` — the switch, then
+the owner's readiness (`OwnerLegalDetails.canReceivePayouts`: legal type, valid tax id,
+signed contract, recipient id). It runs at the start of every path that would start **new**
+card money, before any row is written and before any provider call:
+
+| Path | Where |
+|---|---|
+| `POST /api/bookings` | `BookingService.createBooking`, before the booking row (no pending booking is left to expire) |
+| `POST /api/bookings/{id}/pay` | `BookingService.retryPayment` |
+| `POST /api/bookings/{id}/pay-remainder` | `BookingService.payRemainder` |
+| `POST /api/games` (team) | `GameService.createGame`, before the team is locked or the game row written |
+| `POST /api/games/{id}/join` (team) | `TeamGameService.join`, before step 0 (no joining row, booking or payment row) |
+| `POST /api/games/{id}/pay-remainder` | `TeamGameService.payRemainder` |
+| `POST /api/games/{id}/pay` (casual share) | `GameService.payForGameByCard` |
+| `POST /api/cards`, `/resend`, `/confirm` | `SavedCardService` — the switch only (no stadium) |
+
+Refusals are **409**, never 502: `CARD_PAYMENTS_DISABLED` (switch off) or `OWNER_NOT_READY`
+(the owner cannot be paid), each with its message in the user's language (bot texts
+`error.card_payments_disabled` / `error.owner_not_ready`, uz/ru/en). Without the owner gate
+ATMOS would refuse the owner's split (`OWNER_RECIPIENT_MISSING`) and the player would see a
+502; it is still the provider's last line of defence. Under the fake provider the gate
+applies too, so a dev/staging owner needs complete legal details to take card payments.
+
+**Not gated — they finish with the switch off**: captures of holds that already exist (a join
+already under way, `resumeJoin`), every give-back, release, refund and reversal, the cash and
+owner marks, `PaymentReconcileJob`, and the owner's walk-in bookings (no card money at all).
+
 ### Why a card payment was refused (R44)
 
 A charge or hold the provider refuses says why, in the player's terms, mapped from the

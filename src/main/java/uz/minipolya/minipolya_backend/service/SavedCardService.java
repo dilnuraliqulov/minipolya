@@ -9,9 +9,13 @@ import uz.minipolya.minipolya_backend.dto.request.ConfirmCardRequest;
 import uz.minipolya.minipolya_backend.dto.request.ResendCardCodeRequest;
 import uz.minipolya.minipolya_backend.dto.response.CardBindingResponse;
 import uz.minipolya.minipolya_backend.dto.response.SavedCardResponse;
+import uz.minipolya.minipolya_backend.entity.OwnerLegalDetails;
 import uz.minipolya.minipolya_backend.entity.SavedCard;
+import uz.minipolya.minipolya_backend.entity.Stadium;
 import uz.minipolya.minipolya_backend.entity.User;
 import uz.minipolya.minipolya_backend.exception.CardBindingException;
+import uz.minipolya.minipolya_backend.exception.CardPaymentsDisabledException;
+import uz.minipolya.minipolya_backend.exception.OwnerNotReadyException;
 import uz.minipolya.minipolya_backend.exception.ForbiddenException;
 import uz.minipolya.minipolya_backend.exception.ProviderUnavailableException;
 import uz.minipolya.minipolya_backend.exception.ResourceNotFoundException;
@@ -23,6 +27,7 @@ import uz.minipolya.minipolya_backend.provider.CardBindingStart;
 import uz.minipolya.minipolya_backend.provider.PaymentProviderException;
 import uz.minipolya.minipolya_backend.provider.PaymentProvider;
 import uz.minipolya.minipolya_backend.provider.ProviderTimeoutException;
+import uz.minipolya.minipolya_backend.repository.OwnerLegalDetailsRepository;
 import uz.minipolya.minipolya_backend.repository.SavedCardRepository;
 import uz.minipolya.minipolya_backend.repository.UserRepository;
 
@@ -37,6 +42,13 @@ import java.util.UUID;
  *
  * <p>The card number never reaches this service's own state, the database or the
  * log. Deleting a card deactivates it so past payments remain explainable.
+ *
+ * <p>It is also the gate in front of every <em>new</em> card payment
+ * ({@link #requireNewCardPayment}): the card-payment kill switch
+ * ({@code platform_settings.card_payments_enabled}) and the stadium owner's readiness to be
+ * paid. Every service that starts card money already resolves the card here, so each calls
+ * the gate first — before a row is written or the provider is called. Payments already under
+ * way (captures of existing holds, refunds, reversals, the reconcile job) never pass through it.
  */
 @Slf4j
 @Service
@@ -47,6 +59,44 @@ public class SavedCardService {
     private final UserRepository userRepository;
     private final PaymentProvider paymentProvider;
     private final SavedCardMapper savedCardMapper;
+    private final PlatformSettingsService platformSettingsService;
+    private final OwnerLegalDetailsRepository ownerLegalDetailsRepository;
+
+    /**
+     * 409 {@code CARD_PAYMENTS_DISABLED} while the kill switch is off. Called before any row
+     * is written and before any provider call — card binding included.
+     *
+     * @param language the user's saved language, for the message (anything else means uz)
+     */
+    @Transactional(readOnly = true)
+    public void requireCardPaymentsEnabled(String language) {
+        if (!platformSettingsService.cardPaymentsEnabled()) {
+            log.info("Card payment refused: card payments are switched off");
+            throw new CardPaymentsDisabledException(language);
+        }
+    }
+
+    /**
+     * The gate in front of a new card payment on this stadium: the kill switch first
+     * ({@link #requireCardPaymentsEnabled}), then the owner's readiness — 409
+     * {@code OWNER_NOT_READY} when the owner cannot receive payouts
+     * ({@link OwnerLegalDetails#canReceivePayouts}: legal form, a valid tax id, a signed
+     * contract and its recipient id). Without it ATMOS would refuse the owner's split and the
+     * player would see a 502.
+     */
+    @Transactional(readOnly = true)
+    public void requireNewCardPayment(Stadium stadium, String language) {
+        requireCardPaymentsEnabled(language);
+        User owner = stadium == null ? null : stadium.getOwner();
+        boolean ready = owner != null && ownerLegalDetailsRepository.findById(owner.getId())
+                .map(OwnerLegalDetails::canReceivePayouts)
+                .orElse(false);
+        if (!ready) {
+            log.info("Card payment refused: the owner of stadium {} cannot receive payouts",
+                    stadium == null ? null : stadium.getId());
+            throw new OwnerNotReadyException(language);
+        }
+    }
 
     /**
      * Step one: ask the provider to start a binding. Nothing is persisted —
@@ -54,7 +104,8 @@ public class SavedCardService {
      */
     @Transactional(readOnly = true)
     public CardBindingResponse addCard(UUID userId, AddCardRequest request) {
-        requireUser(userId);
+        User user = requireUser(userId);
+        requireCardPaymentsEnabled(user.getLanguage());
         // Before the provider is asked: a card system we do not take is refused here.
         if (!CardMask.isSupported(digits(request.getCardNumber()))) {
             log.info("Card binding refused before the provider: userId={} unsupported card type", userId);
@@ -82,7 +133,8 @@ public class SavedCardService {
     /** Sends the SMS code again, once the provider's cooldown has passed. */
     @Transactional(readOnly = true)
     public CardBindingResponse resendCode(UUID userId, ResendCardCodeRequest request) {
-        requireUser(userId);
+        User user = requireUser(userId);
+        requireCardPaymentsEnabled(user.getLanguage());
         CardBindingStart binding = binding(() -> paymentProvider.resendBindingCode(request.getBindingId()));
         log.info("Card binding code sent again for userId={} bindingId={}", userId, binding.bindingId());
         return toResponse(binding);
@@ -92,6 +144,7 @@ public class SavedCardService {
     @Transactional
     public SavedCardResponse confirmCard(UUID userId, ConfirmCardRequest request) {
         User user = requireUser(userId);
+        requireCardPaymentsEnabled(user.getLanguage());
         BoundCard bound = binding(() -> paymentProvider.bindCardConfirm(request.getBindingId(), request.getSmsCode()));
 
         SavedCard saved = savedCardRepository.save(SavedCard.builder()

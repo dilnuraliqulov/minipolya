@@ -36,6 +36,8 @@ final class ProviderStubs {
     static OwnerLegalDetailsRepository ownersPaidTo(String recipientId) {
         OwnerLegalDetailsRepository repository = org.mockito.Mockito.mock(OwnerLegalDetailsRepository.class);
         lenient().when(repository.findById(any())).thenReturn(java.util.Optional.of(OwnerLegalDetails.builder()
+                .legalType(OwnerLegalDetails.LegalType.YATT)
+                .tin("123456789")
                 .atmosContractStatus(OwnerLegalDetails.ContractStatus.SIGNED)
                 .atmosRecipientId(recipientId)
                 .build()));

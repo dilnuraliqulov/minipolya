@@ -78,7 +78,9 @@ db/changelog/
     ├── 053-stadium-weekly-hours.sql       # stadium_hours: one row per day of the week per stadium, backfilled from the stadiums' own open/close
     ├── 054-team-level.sql                 # teams.level: havaskor / orta / professional, nullable (teams from before have none)
     ├── 055-game-message-system.sql        # game_messages kind / event / event_team_name; user_id nullable for the platform's own lines
-    └── 056-payment-needs-review.sql       # payments.status 'needs_review', payments.capture_requested_at; decline_reason 'WRONG_OTP'
+    ├── 056-payment-needs-review.sql       # payments.status 'needs_review', payments.capture_requested_at; decline_reason 'WRONG_OTP'
+    ├── …                                  # 057–065: see db.changelog-master.yaml
+    └── 066-card-payments-enabled.sql      # platform_settings.card_payments_enabled BOOLEAN NOT NULL DEFAULT false: the card-payment kill switch
 ```
 
 ## Adding New Migrations

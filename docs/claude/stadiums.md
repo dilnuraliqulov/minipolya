@@ -33,9 +33,11 @@
   the rest of `/api/owner/**`, which stays owner-only.
 - Owner adds stadium → admin reviews (`GET /api/admin/stadiums/{id}` works in any
   status) → approves or rejects.
-- **Approval needs the owner's ATMOS contract signed** (`owner_legal_details`, see
-  "Owner legal details"): otherwise `PUT /api/admin/stadiums/{id}/status` answers 400
-  "The owner's ATMOS contract is not signed". **Then at least 3 photos** (checked after
+- **Approval needs the owner payout-ready** (`owner_legal_details`: legal type, a valid
+  tax id, a signed ATMOS contract and its recipient id — see "Owner legal details" in
+  admin-api.md): otherwise `PUT /api/admin/stadiums/{id}/status` answers 400 "The owner
+  cannot receive payouts yet: legal form, a valid tax id and a signed ATMOS contract are
+  required". Readiness is checked again on every new card payment (409 `OWNER_NOT_READY`). **Then at least 3 photos** (checked after
   the contract): otherwise 400 "A stadium needs at least 3 photos to be approved"
   (`AdminService.MIN_PHOTOS_TO_APPROVE`; at most 10 as before). Both apply to every move
   into `approved` (from pending, rejected or blocked), not to re-sending `approved`. On
